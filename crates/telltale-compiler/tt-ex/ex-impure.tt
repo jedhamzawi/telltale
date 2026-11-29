@@ -1,4 +1,4 @@
-fn increment(&x) {
+fn impure(x) increment(&x) {
     x = x + 1;
 }
 
