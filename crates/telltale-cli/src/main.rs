@@ -61,7 +61,7 @@ fn construct_output_path(source_path: &Path) -> Result<PathBuf, Error> {
 fn compile(cmd: &CompileCommand) -> Result<(), Error> {
     let program = parse(&cmd.source_path)?;
     let mut compiler = TelltaleCompiler::default();
-    let compiled = compiler.compile(&program);
+    let compiled = compiler.try_compile(&program).map_err(Error::msg)?;
     if cmd.stdout {
         let mut stdout = std::io::stdout();
         stdout
