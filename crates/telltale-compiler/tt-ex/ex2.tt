@@ -1,0 +1,10 @@
+fn main() {
+    var x = 10;
+    var y = 20;
+
+    var z = x + y * 2;
+    print(z);
+
+    z = z / 5;
+    print(z);
+}
