@@ -1,0 +1,8 @@
+[package]
+name = "telltale-analyzer"
+version = "0.1.0"
+edition = "2024"
+authors.workspace = true
+
+[dependencies]
+telltale-core = { workspace = true }

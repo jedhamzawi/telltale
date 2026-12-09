@@ -20,3 +20,4 @@ telltale-core = { path = "crates/telltale-core" }
 telltale-parser = { path = "crates/telltale-parser" }
 telltale-interpreter = { path = "crates/telltale-interpreter" }
 telltale-compiler = { path = "crates/telltale-compiler" }
+telltale-analyzer = { path = "crates/telltale-analyzer" }
