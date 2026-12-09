@@ -32,30 +32,64 @@ impl fmt::Display for Variable {
     }
 }
 
+/// An expression
+#[derive(Debug, PartialEq)]
+pub enum Expr {
+    /// An integer expression
+    Int(IntExpr),
+    /// A boolean expression
+    Bool(BoolExpr),
+}
+
+impl From<IntExpr> for Expr {
+    fn from(e: IntExpr) -> Self {
+        Expr::Int(e)
+    }
+}
+
+impl From<BoolExpr> for Expr {
+    fn from(e: BoolExpr) -> Self {
+        Expr::Bool(e)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum IntExpr {
     /// A integer literal (e.g. '10')
     Const(usize),
     /// A variable containing an integer (e.g. 'x = 10; x')
     Var(Variable),
+    /// Performing an operation on two integer expressions
+    Op(Box<Self>, IntOp, Box<Self>),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum IntOp {
     /// Adding two integer expressions (e.g. 'x + 10')
-    Add(Box<Self>, Box<Self>),
+    Add,
     /// Multiplying two integer expressions (e.g. 'x * 10')
-    Mult(Box<Self>, Box<Self>),
+    Mult,
     /// Subtracting two integer expressions (e.g. 'x - 10')
-    Sub(Box<Self>, Box<Self>),
+    Sub,
     /// Dividing two integer expressions using integer division
     /// (see <https://doc.rust-lang.org/std/ops/trait.Div.html>)
     /// (e.g. 'x / 10')
-    Div(Box<Self>, Box<Self>),
+    Div,
 }
 
 // TODO: not used yet; we have no conditionals
 #[derive(Debug, PartialEq)]
 pub enum BoolExpr {
+    /// An explicit boolean value (e.g. 'true' or 'false')
+    Bool(bool),
+    /// A variable containing a boolean (e.g. 'x = true; x')
+    Var(Variable),
+    /// A negation of a boolean expression
+    Not(Box<Self>),
+    /// True if the left integer expression is less than the right
     LessThan(IntExpr, IntExpr),
+    /// True if the left integer expression is equal to the right
     Equal(IntExpr, IntExpr),
-    // TODO: Add others: Not, And, Or, etc.
 }
 
 // TODO: should this be a separate type..? Maybe not. Should references be
