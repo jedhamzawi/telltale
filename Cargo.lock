@@ -158,6 +158,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "telltale-analyzer"
+version = "0.1.0"
+dependencies = [
+ "telltale-core",
+]
+
+[[package]]
 name = "telltale-cli"
 version = "0.1.0"
 dependencies = [
