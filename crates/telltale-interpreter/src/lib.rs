@@ -6,10 +6,143 @@ use std::fmt;
 use std::rc::Rc;
 
 use telltale_core::{
-    Argument, Body, Expr, Function, FunctionCall, MAIN_FN_NAME, Parameter, Statement, Telltale,
+    Argument, BinOp, Body, Expr, Function, FunctionCall, Integer, MAIN_FN_NAME, Op, Parameter,
+    Statement, Telltale, UnaryOp,
 };
 
-type Slot = Rc<RefCell<Option<usize>>>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Value {
+    Int(Integer),
+    Bool(bool),
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Int(n) => write!(f, "{n}"),
+            Value::Bool(b) => write!(f, "{b}"),
+        }
+    }
+}
+
+impl Value {
+    /// Checks that both the `lhs` and `rhs` are integers and returns
+    /// the inner integers, otherwise returns an error with the offending
+    /// value(s) and the operation applied
+    fn both_ints(
+        bin_op: BinOp,
+        lhs: Value,
+        rhs: Value,
+    ) -> Result<(Integer, Integer), InterpretError> {
+        let Self::Int(lhs_int) = lhs else {
+            return Err(InterpretError::IncompatibleExpression(
+                Op::Bin(bin_op),
+                lhs,
+                None,
+            ));
+        };
+        let Self::Int(rhs_int) = rhs else {
+            return Err(InterpretError::IncompatibleExpression(
+                Op::Bin(bin_op),
+                rhs,
+                None,
+            ));
+        };
+        Ok((lhs_int, rhs_int))
+    }
+
+    /// Checks that both the `lhs` and `rhs` are booleans and returns
+    /// the inner bools, otherwise returns an error with the offending
+    /// value(s) and the operation applied
+    fn both_bools(bin_op: BinOp, lhs: Value, rhs: Value) -> Result<(bool, bool), InterpretError> {
+        let Self::Bool(lhs_bool) = lhs else {
+            return Err(InterpretError::IncompatibleExpression(
+                Op::Bin(bin_op),
+                lhs,
+                None,
+            ));
+        };
+        let Self::Bool(rhs_bool) = rhs else {
+            return Err(InterpretError::IncompatibleExpression(
+                Op::Bin(bin_op),
+                rhs,
+                None,
+            ));
+        };
+        Ok((lhs_bool, rhs_bool))
+    }
+
+    /// Perform a wrapping add operation on `self` and the `other` value,
+    /// returning an error if either of the values is not an integer
+    fn wrapping_add(self, other: Self) -> Result<Self, InterpretError> {
+        let (lhs, rhs) = Self::both_ints(BinOp::Add, self, other)?;
+        Ok(Self::Int(lhs.wrapping_add(rhs)))
+    }
+
+    /// Perform a wrapping sub operation on `self` and the `other` value,
+    /// returning an error if either of the values is not an integer
+    fn wrapping_sub(self, other: Self) -> Result<Self, InterpretError> {
+        let (lhs, rhs) = Self::both_ints(BinOp::Sub, self, other)?;
+        Ok(Self::Int(lhs.wrapping_sub(rhs)))
+    }
+
+    /// Perform a wrapping mul operation on `self` and the `other` value,
+    /// returning an error if either of the values is not an integer
+    fn wrapping_mul(self, other: Self) -> Result<Self, InterpretError> {
+        let (lhs, rhs) = Self::both_ints(BinOp::Mult, self, other)?;
+        Ok(Self::Int(lhs.wrapping_mul(rhs)))
+    }
+
+    /// Perform a wrapping mul operation on `self` and the `other` value,
+    /// returning an error if either of the values is not an integer or
+    /// if `other` is 0
+    fn div(self, other: Self) -> Result<Self, InterpretError> {
+        let (lhs, rhs) = Self::both_ints(BinOp::Div, self, other)?;
+        if rhs == 0 {
+            return Err(InterpretError::DivisionByZero);
+        }
+        Ok(Self::Int(lhs.wrapping_mul(rhs)))
+    }
+
+    /// Perform a less than operation on `self` and the `other` value,
+    /// returning an error if either of the values is not an integer
+    fn lt(self, other: Self) -> Result<Self, InterpretError> {
+        let (lhs, rhs) = Self::both_ints(BinOp::LessThan, self, other)?;
+        Ok(Self::Bool(lhs < rhs))
+    }
+
+    /// Perform an equals operation on `self` and the `other` value,
+    /// returning an error if the values are not the same type
+    fn eq(self, other: Self) -> Result<Self, InterpretError> {
+        if let Ok((lhs, rhs)) = Self::both_ints(BinOp::Equal, self, other) {
+            Ok(Self::Bool(lhs == rhs))
+        } else if let Ok((lhs, rhs)) = Self::both_bools(BinOp::Equal, self, other) {
+            Ok(Self::Bool(lhs == rhs))
+        } else {
+            Err(InterpretError::IncompatibleExpression(
+                Op::Bin(BinOp::Equal),
+                self,
+                Some(other),
+            ))
+        }
+    }
+
+    /// Performs a unary not operation on the value, returning an error
+    /// if the value is not a boolean
+    fn not(self) -> Result<Self, InterpretError> {
+        if let Value::Bool(boolean) = self {
+            Ok(Value::Bool(!boolean))
+        } else {
+            Err(InterpretError::IncompatibleExpression(
+                Op::Unary(UnaryOp::Not),
+                self,
+                None,
+            ))
+        }
+    }
+}
+
+type Slot = Rc<RefCell<Option<Value>>>;
 type Scope = HashMap<String, Slot>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +151,9 @@ pub enum InterpretError {
     UndefinedFunction(String),
     UndefinedVariable(String),
     UninitializedVariable(String),
+    /// The expression (or pair of expressions) are not compatible with the given
+    /// operation
+    IncompatibleExpression(Op, Value, Option<Value>),
     ArityMismatch {
         function_name: String,
         expected: usize,
@@ -32,12 +168,22 @@ impl fmt::Display for InterpretError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingMainFunction => {
-                write!(f, "program is missing '{}' function", MAIN_FN_NAME)
+                write!(f, "program is missing '{MAIN_FN_NAME}' function")
             }
-            Self::UndefinedFunction(name) => write!(f, "undefined function '{}'", name),
-            Self::UndefinedVariable(name) => write!(f, "undefined variable '{}'", name),
+            Self::UndefinedFunction(name) => write!(f, "undefined function '{name}'"),
+            Self::UndefinedVariable(name) => write!(f, "undefined variable '{name}'"),
             Self::UninitializedVariable(name) => {
-                write!(f, "use of uninitialized variable '{}'", name)
+                write!(f, "use of uninitialized variable '{name}'")
+            }
+            Self::IncompatibleExpression(op, value, maybe_other_value) => {
+                if let Some(other_value) = maybe_other_value {
+                    write!(
+                        f,
+                        "values '{value}' and '{other_value}' are not compatible with operation '{op}'"
+                    )
+                } else {
+                    write!(f, "value '{value}' is not compatible with operation '{op}'")
+                }
             }
             Self::ArityMismatch {
                 function_name,
@@ -65,7 +211,7 @@ impl std::error::Error for InterpretError {}
 
 enum ExecOutcome {
     Continue,
-    Return(usize),
+    Return(Value),
 }
 
 #[derive(Debug, Default)]
@@ -85,12 +231,15 @@ impl TelltaleInterpreter {
     }
 
     /// execute a Telltale program starting at main and return its exit/return value
-    pub fn interpret_with_return(&mut self, prog: &Telltale) -> Result<usize, InterpretError> {
+    pub fn interpret_with_return(
+        &mut self,
+        prog: &Telltale,
+    ) -> Result<Option<Value>, InterpretError> {
         self.globals.clear();
 
         // initialize global variables in declaration order
         for global in &prog.globals {
-            let val = self.eval_int_expr(&global.1, &[], &self.globals)?;
+            let val = self.eval_expr(&global.1, &[], &self.globals)?;
             let slot = Rc::new(RefCell::new(Some(val)));
             self.globals.insert(global.0.name.clone(), slot);
         }
@@ -128,7 +277,7 @@ impl TelltaleInterpreter {
         name: &str,
         call_stack: &[Scope],
         globals: &Scope,
-    ) -> Result<usize, InterpretError> {
+    ) -> Result<Value, InterpretError> {
         let slot = Self::resolve_slot(name, call_stack, globals)
             .ok_or_else(|| InterpretError::UndefinedVariable(name.to_string()))?;
         slot.borrow()
@@ -137,7 +286,7 @@ impl TelltaleInterpreter {
 
     fn write_var(
         name: &str,
-        value: usize,
+        value: Value,
         call_stack: &[Scope],
         globals: &Scope,
     ) -> Result<(), InterpretError> {
@@ -147,38 +296,54 @@ impl TelltaleInterpreter {
         Ok(())
     }
 
-    fn eval_int_expr(
+    fn eval_expr(
         &self,
-        expr: &IntExpr,
+        expr: &Expr,
         call_stack: &[Scope],
         globals: &Scope,
-    ) -> Result<usize, InterpretError> {
+    ) -> Result<Value, InterpretError> {
         match expr {
-            IntExpr::Const(n) => Ok(*n),
-            IntExpr::Var(var) => Self::read_var(&var.name, call_stack, globals),
-            IntExpr::Add(lhs, rhs) => {
-                let a = self.eval_int_expr(lhs, call_stack, globals)?;
-                let b = self.eval_int_expr(rhs, call_stack, globals)?;
-                Ok(a.wrapping_add(b))
-            }
-            IntExpr::Sub(lhs, rhs) => {
-                let a = self.eval_int_expr(lhs, call_stack, globals)?;
-                let b = self.eval_int_expr(rhs, call_stack, globals)?;
-                Ok(a.wrapping_sub(b))
-            }
-            IntExpr::Mult(lhs, rhs) => {
-                let a = self.eval_int_expr(lhs, call_stack, globals)?;
-                let b = self.eval_int_expr(rhs, call_stack, globals)?;
-                Ok(a.wrapping_mul(b))
-            }
-            IntExpr::Div(lhs, rhs) => {
-                let a = self.eval_int_expr(lhs, call_stack, globals)?;
-                let b = self.eval_int_expr(rhs, call_stack, globals)?;
-                if b == 0 {
-                    return Err(InterpretError::DivisionByZero);
+            Expr::Int(n) => Ok(Value::Int(*n)),
+            Expr::Bool(b) => Ok(Value::Bool(*b)),
+            Expr::Var(var) => Self::read_var(&var.name, call_stack, globals),
+            Expr::BinOp(bin_op, lhs, rhs) => match bin_op {
+                BinOp::Add => {
+                    let a = self.eval_expr(lhs, call_stack, globals)?;
+                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    Ok(a.wrapping_add(b)?)
                 }
-                Ok(a / b)
-            }
+                BinOp::Sub => {
+                    let a = self.eval_expr(lhs, call_stack, globals)?;
+                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    Ok(a.wrapping_sub(b)?)
+                }
+                BinOp::Mult => {
+                    let a = self.eval_expr(lhs, call_stack, globals)?;
+                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    Ok(a.wrapping_mul(b)?)
+                }
+                BinOp::Div => {
+                    let a = self.eval_expr(lhs, call_stack, globals)?;
+                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    Ok(a.div(b)?)
+                }
+                BinOp::LessThan => {
+                    let a = self.eval_expr(lhs, call_stack, globals)?;
+                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    Ok(a.lt(b)?)
+                }
+                BinOp::Equal => {
+                    let a = self.eval_expr(lhs, call_stack, globals)?;
+                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    Ok(a.eq(b)?)
+                }
+            },
+            Expr::UnaryOp(unary_op, expr) => match unary_op {
+                UnaryOp::Not => {
+                    let a = self.eval_expr(expr, call_stack, globals)?;
+                    Ok(a.not()?)
+                }
+            },
         }
     }
 
@@ -188,7 +353,7 @@ impl TelltaleInterpreter {
         args: &[Argument],
         functions: &HashMap<String, Function>,
         call_stack: &mut Vec<Scope>,
-    ) -> Result<usize, InterpretError> {
+    ) -> Result<Option<Value>, InterpretError> {
         let (param_count, is_main) = {
             let func = functions
                 .get(function_name)
@@ -223,7 +388,7 @@ impl TelltaleInterpreter {
             for (param, arg) in func.parameters.iter().zip(args.iter()) {
                 match (param, arg) {
                     (Parameter::Value(param_var), Argument::Expr(expr)) => {
-                        let val = self.eval_int_expr(expr, call_stack, &self.globals)?;
+                        let val = self.eval_expr(expr, call_stack, &self.globals)?;
                         frame.insert(param_var.name.clone(), Rc::new(RefCell::new(Some(val))));
                     }
                     (Parameter::Reference(param_var), Argument::Reference(arg_var)) => {
@@ -258,8 +423,9 @@ impl TelltaleInterpreter {
         call_stack.pop();
 
         match exec_res? {
-            ExecOutcome::Return(val) => Ok(val),
-            ExecOutcome::Continue => Ok(0),
+            ExecOutcome::Return(val) => Ok(Some(val)),
+            // TODO: what the heck do we return here?
+            ExecOutcome::Continue => Ok(None),
         }
     }
 
@@ -287,7 +453,7 @@ impl TelltaleInterpreter {
         match stmt {
             Statement::Declaration(var, init_expr) => {
                 let initial_val = match init_expr {
-                    Some(expr) => Some(self.eval_int_expr(expr, call_stack, &self.globals)?),
+                    Some(expr) => Some(self.eval_expr(expr, call_stack, &self.globals)?),
                     None => None,
                 };
                 let current_scope = call_stack
@@ -298,13 +464,13 @@ impl TelltaleInterpreter {
             }
 
             Statement::Assignment(var, expr) => {
-                let val = self.eval_int_expr(expr, call_stack, &self.globals)?;
+                let val = self.eval_expr(expr, call_stack, &self.globals)?;
                 Self::write_var(&var.name, val, call_stack, &self.globals)?;
                 Ok(ExecOutcome::Continue)
             }
 
             Statement::Return(expr) => {
-                let val = self.eval_int_expr(expr, call_stack, &self.globals)?;
+                let val = self.eval_expr(expr, call_stack, &self.globals)?;
                 Ok(ExecOutcome::Return(val))
             }
 
@@ -315,6 +481,8 @@ impl TelltaleInterpreter {
                 self.exec_function_call(function_name, arguments, functions, call_stack)?;
                 Ok(ExecOutcome::Continue)
             }
+            Statement::If(expr, statements, statements1) => unimplemented!(),
+            Statement::While(expr, statements) => unimplemented!(),
         }
     }
 
@@ -324,7 +492,9 @@ impl TelltaleInterpreter {
         arguments: &[Argument],
         functions: &HashMap<String, Function>,
         call_stack: &mut Vec<Scope>,
-    ) -> Result<usize, InterpretError> {
+    ) -> Result<Option<Value>, InterpretError> {
+        // 'print' is a built-in function in Telltale that prints
+        // the value to stdout with no newline
         if function_name == "print" {
             for (i, arg) in arguments.iter().enumerate() {
                 if i > 0 {
@@ -332,7 +502,7 @@ impl TelltaleInterpreter {
                 }
                 match arg {
                     Argument::Expr(expr) => {
-                        let val = self.eval_int_expr(expr, call_stack, &self.globals)?;
+                        let val = self.eval_expr(expr, call_stack, &self.globals)?;
                         print!("{val}");
                     }
                     Argument::Reference(var) => {
@@ -342,7 +512,7 @@ impl TelltaleInterpreter {
                 }
             }
             println!();
-            return Ok(0);
+            return Ok(None);
         }
 
         if !functions.contains_key(function_name) {
@@ -356,9 +526,7 @@ impl TelltaleInterpreter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use telltale_core::{
-        Body, Function, FunctionCall, IntExpr, Parameter, Statement, Telltale, Variable,
-    };
+    use telltale_core::*;
 
     #[test]
     fn test_reference_parameter_mutates_caller_variable() {
@@ -375,9 +543,10 @@ mod tests {
                 body: Body {
                     statements: vec![Statement::Assignment(
                         Variable::new("target"),
-                        IntExpr::Add(
-                            Box::new(IntExpr::Var(Variable::new("target"))),
-                            Box::new(IntExpr::Var(Variable::new("delta"))),
+                        Expr::BinOp(
+                            BinOp::Add,
+                            Box::new(Expr::Var(Variable::new("target"))),
+                            Box::new(Expr::Var(Variable::new("delta"))),
                         ),
                     )],
                 },
@@ -391,15 +560,15 @@ mod tests {
                 parameters: vec![],
                 body: Body {
                     statements: vec![
-                        Statement::Declaration(Variable::new("x"), Some(IntExpr::Const(10))),
+                        Statement::Declaration(Variable::new("x"), Some(Expr::Int(10))),
                         Statement::FunctionCall(FunctionCall {
                             function_name: "add_to".to_string(),
                             arguments: vec![
                                 Argument::Reference(Variable::new("x")),
-                                Argument::Expr(IntExpr::Const(5)),
+                                Argument::Expr(Expr::Int(5)),
                             ],
                         }),
-                        Statement::Return(IntExpr::Var(Variable::new("x"))),
+                        Statement::Return(Expr::Var(Variable::new("x"))),
                     ],
                 },
             },
@@ -412,7 +581,7 @@ mod tests {
 
         let mut interp = TelltaleInterpreter::new();
         let result = interp.interpret_with_return(&prog).unwrap();
-        assert_eq!(result, 15);
+        assert_eq!(result, Some(Value::Int(15)));
     }
 
     #[test]
@@ -428,12 +597,13 @@ mod tests {
                     statements: vec![
                         Statement::Assignment(
                             Variable::new("x"),
-                            IntExpr::Add(
-                                Box::new(IntExpr::Var(Variable::new("x"))),
-                                Box::new(IntExpr::Const(1)),
+                            Expr::BinOp(
+                                BinOp::Add,
+                                Box::new(Expr::Var(Variable::new("x"))),
+                                Box::new(Expr::Int(1)),
                             ),
                         ),
-                        Statement::Return(IntExpr::Var(Variable::new("x"))),
+                        Statement::Return(Expr::Var(Variable::new("x"))),
                     ],
                 },
             },
@@ -446,12 +616,12 @@ mod tests {
                 parameters: vec![],
                 body: Body {
                     statements: vec![
-                        Statement::Declaration(Variable::new("x"), Some(IntExpr::Const(10))),
+                        Statement::Declaration(Variable::new("x"), Some(Expr::Int(10))),
                         Statement::FunctionCall(FunctionCall {
                             function_name: "inc_copy".to_string(),
-                            arguments: vec![Argument::Expr(IntExpr::Var(Variable::new("x")))],
+                            arguments: vec![Argument::Expr(Expr::Var(Variable::new("x")))],
                         }),
-                        Statement::Return(IntExpr::Var(Variable::new("x"))),
+                        Statement::Return(Expr::Var(Variable::new("x"))),
                     ],
                 },
             },
@@ -464,6 +634,10 @@ mod tests {
 
         let mut interp = TelltaleInterpreter::new();
         let result = interp.interpret_with_return(&prog).unwrap();
-        assert_eq!(result, 10);
+        assert_eq!(result, Some(Value::Int(10)));
     }
+
+    // TODO: many, many more unit tests needed lol
+    // they're just a pain to write; maybe we need to write test fixtures
+    // that we know parse correctly, then interpret those
 }
