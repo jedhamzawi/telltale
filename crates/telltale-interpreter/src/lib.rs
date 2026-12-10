@@ -35,14 +35,14 @@ impl Value {
         rhs: Value,
     ) -> Result<(Integer, Integer), InterpretError> {
         let Self::Int(lhs_int) = lhs else {
-            return Err(InterpretError::IncompatibleExpression(
+            return Err(InterpretError::ExpressionOpIncompatible(
                 Op::Bin(bin_op),
                 lhs,
                 None,
             ));
         };
         let Self::Int(rhs_int) = rhs else {
-            return Err(InterpretError::IncompatibleExpression(
+            return Err(InterpretError::ExpressionOpIncompatible(
                 Op::Bin(bin_op),
                 rhs,
                 None,
@@ -56,14 +56,14 @@ impl Value {
     /// value(s) and the operation applied
     fn both_bools(bin_op: BinOp, lhs: Value, rhs: Value) -> Result<(bool, bool), InterpretError> {
         let Self::Bool(lhs_bool) = lhs else {
-            return Err(InterpretError::IncompatibleExpression(
+            return Err(InterpretError::ExpressionOpIncompatible(
                 Op::Bin(bin_op),
                 lhs,
                 None,
             ));
         };
         let Self::Bool(rhs_bool) = rhs else {
-            return Err(InterpretError::IncompatibleExpression(
+            return Err(InterpretError::ExpressionOpIncompatible(
                 Op::Bin(bin_op),
                 rhs,
                 None,
@@ -119,7 +119,7 @@ impl Value {
         } else if let Ok((lhs, rhs)) = Self::both_bools(BinOp::Equal, self, other) {
             Ok(Self::Bool(lhs == rhs))
         } else {
-            Err(InterpretError::IncompatibleExpression(
+            Err(InterpretError::ExpressionOpIncompatible(
                 Op::Bin(BinOp::Equal),
                 self,
                 Some(other),
@@ -133,7 +133,7 @@ impl Value {
         if let Value::Bool(boolean) = self {
             Ok(Value::Bool(!boolean))
         } else {
-            Err(InterpretError::IncompatibleExpression(
+            Err(InterpretError::ExpressionOpIncompatible(
                 Op::Unary(UnaryOp::Not),
                 self,
                 None,
@@ -153,7 +153,8 @@ pub enum InterpretError {
     UninitializedVariable(String),
     /// The expression (or pair of expressions) are not compatible with the given
     /// operation
-    IncompatibleExpression(Op, Value, Option<Value>),
+    ExpressionOpIncompatible(Op, Value, Option<Value>),
+    InvalidCondition(Expr),
     ArityMismatch {
         function_name: String,
         expected: usize,
@@ -175,7 +176,7 @@ impl fmt::Display for InterpretError {
             Self::UninitializedVariable(name) => {
                 write!(f, "use of uninitialized variable '{name}'")
             }
-            Self::IncompatibleExpression(op, value, maybe_other_value) => {
+            Self::ExpressionOpIncompatible(op, value, maybe_other_value) => {
                 if let Some(other_value) = maybe_other_value {
                     write!(
                         f,
@@ -184,6 +185,10 @@ impl fmt::Display for InterpretError {
                 } else {
                     write!(f, "value '{value}' is not compatible with operation '{op}'")
                 }
+            }
+            Self::InvalidCondition(_expr) => {
+                // TODO: output the expression
+                write!(f, "expression is not a valid condition")
             }
             Self::ArityMismatch {
                 function_name,
@@ -469,8 +474,42 @@ impl TelltaleInterpreter {
                 self.exec_function_call(function_name, arguments, functions, call_stack)?;
                 Ok(ExecOutcome::Continue)
             }
-            Statement::If(_expr, _statements, _statements1) => unimplemented!(),
-            Statement::While(_expr, _statements) => unimplemented!(),
+            Statement::If(expr, statements_if_true, statements_if_false) => {
+                let Value::Bool(condition) = self.eval_expr(expr, call_stack)? else {
+                    return Err(InterpretError::InvalidCondition(expr.clone()));
+                };
+                let statements = if condition {
+                    statements_if_true
+                } else {
+                    statements_if_false
+                };
+                let mut outcome = Ok(ExecOutcome::Continue);
+                for stmt in statements {
+                    // outcome...?
+                    outcome = self.exec_statement(stmt, functions, call_stack);
+                }
+                // we only care about the last outcome
+                // TODO: right?
+                outcome
+            }
+            Statement::While(expr, statements) => {
+                let mut outcome = Ok(ExecOutcome::Continue);
+                loop {
+                    // evaluate the condition for this iteration
+                    let Value::Bool(condition) = self.eval_expr(expr, call_stack)? else {
+                        return Err(InterpretError::InvalidCondition(expr.clone()));
+                    };
+                    if !condition {
+                        // break from the loop if the condition is not satisfied
+                        break;
+                    }
+                    for stmt in statements {
+                        // outcome...?
+                        outcome = self.exec_statement(stmt, functions, call_stack);
+                    }
+                }
+                outcome
+            }
         }
     }
 

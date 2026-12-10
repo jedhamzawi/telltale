@@ -15,7 +15,7 @@ pub const MAIN_FN_NAME: &str = "main";
 pub type Integer = usize;
 
 /// A variable in the language that can contain any valid value (e.g. 'x', 'my_num')
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variable {
     pub name: String,
 }
@@ -35,7 +35,7 @@ impl fmt::Display for Variable {
 }
 
 /// An expression
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Eq)]
 pub enum Expr {
     /// A variable containing either an integer (e.g. 'x = 10; x') or
     /// a boolean (e.g. 'x = true; x')
