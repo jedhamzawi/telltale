@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use telltale_core::{
-    Argument, BinOp, Body, Expr, Function, FunctionCall, ImpureDesignation, MAIN_FN_NAME,
+    Argument, BinOp, Body, Expr, Function, FunctionCall, ImpureDesignation, Integer, MAIN_FN_NAME,
     Parameter, Statement, Telltale, UnaryOp, Variable,
 };
 
@@ -19,7 +19,7 @@ enum TokenKind {
     Return,
     Impure,
     Identifier(String),
-    Number(usize),
+    Number(Integer),
     Bool(bool),
     Reference,
     LeftParen,
@@ -736,8 +736,6 @@ impl TelltaleParser {
 
 #[cfg(test)]
 mod tests {
-    use telltale_core::Argument;
-
     use super::*;
 
     // convenience functions
@@ -776,7 +774,7 @@ mod tests {
         }
     }
 
-    fn int(value: usize) -> Expr {
+    fn int(value: Integer) -> Expr {
         Expr::Int(value)
     }
 

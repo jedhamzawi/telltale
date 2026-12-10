@@ -12,6 +12,8 @@ mod purity;
 /// is the one and only entrypoint for a Telltale program.
 pub const MAIN_FN_NAME: &str = "main";
 
+pub type Integer = usize;
+
 /// A variable in the language that can contain any valid value (e.g. 'x', 'my_num')
 #[derive(Debug, Clone, PartialEq)]
 pub struct Variable {
@@ -44,7 +46,7 @@ pub enum Expr {
     /// interpreter is responsible for giving a runtime error.
     Var(Variable),
     /// An integer literal (e.g. '10')
-    Int(usize),
+    Int(Integer),
     /// An explicit boolean value (e.g. 'true' or 'false')
     Bool(bool),
     /// Performing a binary operation on two expressions
@@ -53,7 +55,28 @@ pub enum Expr {
     UnaryOp(UnaryOp, Box<Self>),
 }
 
-#[derive(Debug, PartialEq)]
+/// An operation done on an expression
+///
+/// This isn't used within the AST itself, but is helpful
+/// when grouping on operations generically
+#[derive(Debug, PartialEq, Clone, Copy, Eq)]
+pub enum Op {
+    /// A binary operation
+    Bin(BinOp),
+    /// A unary operation
+    Unary(UnaryOp),
+}
+
+impl fmt::Display for Op {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Op::Bin(bin_op) => write!(f, "{bin_op}"),
+            Op::Unary(unary_op) => write!(f, "{unary_op}"),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Clone, Copy, Eq)]
 pub enum BinOp {
     /// Adding two integer expressions (e.g. 'x + 10')
     Add,
@@ -72,10 +95,33 @@ pub enum BinOp {
     Equal,
 }
 
-#[derive(Debug, PartialEq)]
+impl fmt::Display for BinOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            // TODO: maybe should have this be in the parser somehow...do
+            // this with token instead of writing them out explicitly?
+            BinOp::Add => write!(f, "+"),
+            BinOp::Mult => write!(f, "*"),
+            BinOp::Sub => write!(f, "-"),
+            BinOp::Div => write!(f, "/"),
+            BinOp::LessThan => write!(f, "<"),
+            BinOp::Equal => write!(f, "=="),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Clone, Copy, Eq)]
 pub enum UnaryOp {
     /// Negating a boolean expression
     Not,
+}
+
+impl fmt::Display for UnaryOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UnaryOp::Not => write!(f, "!"),
+        }
+    }
 }
 
 // TODO: should this be a separate type..? Maybe not. Should references be
