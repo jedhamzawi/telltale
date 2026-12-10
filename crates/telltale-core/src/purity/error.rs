@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::Variable;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum PurityError {
     /// A declared impure variable doesn't exist in global scope or as one of the function's
     /// parameters

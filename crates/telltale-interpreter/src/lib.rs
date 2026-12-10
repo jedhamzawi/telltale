@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use telltale_core::{
     Argument, BinOp, Body, Expr, Function, FunctionCall, Integer, MAIN_FN_NAME, Op, Parameter,
-    Statement, Telltale, UnaryOp,
+    PurityError, Statement, Telltale, UnaryOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,7 +145,7 @@ impl Value {
 type Slot = Rc<RefCell<Option<Value>>>;
 type Scope = HashMap<String, Slot>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum InterpretError {
     MissingMainFunction,
     UndefinedFunction(String),
@@ -163,6 +163,7 @@ pub enum InterpretError {
     ReferenceRequiresVariable,
     ValueExpectedForReferenceParam(String),
     DivisionByZero,
+    PurityError(PurityError),
 }
 
 impl fmt::Display for InterpretError {
@@ -206,11 +207,18 @@ impl fmt::Display for InterpretError {
                 "reference parameter '{param}' requires a '&<var>' argument"
             ),
             Self::DivisionByZero => write!(f, "attempt to divide by zero"),
+            Self::PurityError(purity_err) => write!(f, "purity error: {purity_err}"),
         }
     }
 }
 
 impl std::error::Error for InterpretError {}
+
+impl From<PurityError> for InterpretError {
+    fn from(err: PurityError) -> Self {
+        Self::PurityError(err)
+    }
+}
 
 enum ExecOutcome {
     Continue,
@@ -241,6 +249,8 @@ impl TelltaleInterpreter {
         &mut self,
         prog: &Telltale,
     ) -> Result<Option<Value>, InterpretError> {
+        // first check that purity is valid
+        prog.check_purity()?;
         self.globals.clear();
 
         // initialize global variables in declaration order

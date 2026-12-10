@@ -4,6 +4,8 @@ use std::{collections::HashMap, fmt};
 
 mod purity;
 
+pub use purity::PurityError;
+
 /// The name of the main function in Telltale, the entrypoint function that is
 /// executed when running the program
 ///
