@@ -18,6 +18,9 @@ enum TokenKind {
     Var,
     Return,
     Impure,
+    If,
+    Else,
+    While,
     Identifier(String),
     Number(Integer),
     Bool(bool),
@@ -54,6 +57,9 @@ impl TokenKind {
             TokenKind::Var => "`var`".to_string(),
             TokenKind::Return => "`return`".to_string(),
             TokenKind::Impure => "`impure`".to_string(),
+            TokenKind::If => "`if`".to_string(),
+            TokenKind::Else => "`else`".to_string(),
+            TokenKind::While => "`while`".to_string(),
             TokenKind::Identifier(name) => format!("identifier `{name}`"),
             TokenKind::Number(number) => format!("number `{number}`"),
             TokenKind::Bool(boolean) => format!("boolean `{boolean}`"),
@@ -125,6 +131,7 @@ impl Lexer {
         let mut tokens = Vec::new();
 
         while let Some(ch) = self.peek() {
+            // ignore all whitespace
             if ch.is_whitespace() {
                 self.advance();
                 continue;
@@ -152,6 +159,8 @@ impl Lexer {
             if ch.is_ascii_digit() {
                 let mut number = String::new();
 
+                // this loop checks the current char twice, but the tradeoff
+                // is we only have one line to push and expect chars
                 while let Some(next) = self.peek() {
                     if next.is_ascii_digit() {
                         number.push(self.advance().expect("peeked character exists"));
@@ -177,6 +186,8 @@ impl Lexer {
             if ch.is_ascii_alphabetic() || ch == '_' {
                 let mut word = String::new();
 
+                // this loop checks the current char twice, but the tradeoff
+                // is we only have one line to push and expect chars
                 while let Some(next) = self.peek() {
                     if next.is_ascii_alphanumeric() || next == '_' {
                         word.push(self.advance().expect("peeked character exists"));
@@ -192,6 +203,9 @@ impl Lexer {
                     "impure" => TokenKind::Impure,
                     "true" => TokenKind::Bool(true),
                     "false" => TokenKind::Bool(false),
+                    "if" => TokenKind::If,
+                    "else" => TokenKind::Else,
+                    "while" => TokenKind::While,
                     _ => TokenKind::Identifier(word),
                 };
 
@@ -524,6 +538,55 @@ impl Parser {
                 self.expect(TokenKind::Semicolon)?;
 
                 Ok(Statement::Return(expression))
+            }
+
+            Some(TokenKind::If) => {
+                self.advance();
+                // TODO: do we need to handle parens? I think no
+                let condition = self.parse_expression(0)?;
+
+                self.expect(TokenKind::LeftBrace)?;
+                let mut statements_if_true = Vec::new();
+                while let Some(token) = self.peek()
+                    && token.kind != TokenKind::RightBrace
+                {
+                    let statement = self.parse_statement()?;
+                    statements_if_true.push(statement);
+                }
+                self.advance();
+
+                self.expect(TokenKind::Else)?;
+                self.expect(TokenKind::LeftBrace)?;
+                let mut statements_if_false = Vec::new();
+                while let Some(token) = self.peek()
+                    && token.kind != TokenKind::RightBrace
+                {
+                    let statement = self.parse_statement()?;
+                    statements_if_false.push(statement);
+                }
+                self.advance();
+                Ok(Statement::If(
+                    condition,
+                    statements_if_true,
+                    statements_if_false,
+                ))
+            }
+
+            Some(TokenKind::While) => {
+                self.advance();
+                // TODO: do we need to handle parens? I think no
+                let condition = self.parse_expression(0)?;
+
+                self.expect(TokenKind::LeftBrace)?;
+                let mut body = Vec::new();
+                while let Some(token) = self.peek()
+                    && token.kind != TokenKind::RightBrace
+                {
+                    let statement = self.parse_statement()?;
+                    body.push(statement);
+                }
+                self.advance();
+                Ok(Statement::While(condition, body))
             }
 
             // x = 10; or print(10);
@@ -963,6 +1026,140 @@ mod tests {
             TelltaleParseError::UnexpectedToken { found, .. }
                 if found == "function call in an expression"
         ));
+    }
+
+    #[test]
+    fn if_statement() {
+        let program = parse_ok(
+            "fn add_if(x, y) { if true { x = x + 1; return x + y; } else { return x + 1; } } fn main() {}",
+        );
+
+        let add_if = program.functions.get("add_if").unwrap();
+
+        let if_statement = add_if.body.statements.first().unwrap();
+        matches!(if_statement, Statement::If(Expr::Bool(true), _, _));
+        match if_statement {
+            Statement::If(expr, statements_if_true, statements_if_false) => {
+                assert_eq!(expr, &Expr::Bool(true), "condition not parsed correctly");
+                let mut statements_iter = statements_if_true.iter();
+                let true_statement = statements_iter.next().expect("true body empty");
+                assert_eq!(
+                    true_statement,
+                    &Statement::Assignment(
+                        Variable::new("x"),
+                        Expr::BinOp(
+                            BinOp::Add,
+                            Box::new(Expr::Var(Variable::new("x"))),
+                            Box::new(Expr::Int(1))
+                        )
+                    )
+                );
+                let true_statement = statements_iter
+                    .next()
+                    .expect("true body not parsed correctly");
+                assert_eq!(
+                    true_statement,
+                    &Statement::Return(Expr::BinOp(
+                        BinOp::Add,
+                        Box::new(Expr::Var(Variable::new("x"))),
+                        Box::new(Expr::Var(Variable::new("y")))
+                    ))
+                );
+                let false_statement = statements_if_false.first().expect("true body empty");
+                assert_eq!(
+                    false_statement,
+                    &Statement::Return(Expr::BinOp(
+                        BinOp::Add,
+                        Box::new(Expr::Var(Variable::new("x"))),
+                        Box::new(Expr::Int(1))
+                    ))
+                );
+            }
+            _ => panic!("if statement not parsed as if statement"),
+        }
+    }
+
+    #[test]
+    fn nested_if_statement() {
+        let program = parse_ok(
+            "fn func(x, y) { if (true) { if (false) { return x; } else { return y; } } else { return x; } } fn main() {}",
+        );
+
+        let add_if = program.functions.get("func").unwrap();
+
+        let if_statement = add_if.body.statements.first().unwrap();
+        matches!(if_statement, Statement::If(Expr::Bool(true), _, _));
+        match if_statement {
+            Statement::If(expr, statements_if_true, statements_if_false) => {
+                assert_eq!(expr, &Expr::Bool(true), "condition not parsed correctly");
+                let true_statement = statements_if_true.first().expect("true body empty");
+                match true_statement {
+                    Statement::If(nested_expr, nested_statements_true, nested_statements_false) => {
+                        assert_eq!(nested_expr, &Expr::Bool(false));
+                        let true_statement = nested_statements_true
+                            .first()
+                            .expect("nested true body empty");
+                        assert_eq!(
+                            true_statement,
+                            &Statement::Return(Expr::Var(Variable::new("x")))
+                        );
+                        let false_statement = nested_statements_false
+                            .first()
+                            .expect("nested false body empty");
+                        assert_eq!(
+                            false_statement,
+                            &Statement::Return(Expr::Var(Variable::new("y")))
+                        );
+                    }
+                    _ => panic!("nested if statement not parsed as if statement"),
+                }
+                let false_statement = statements_if_false.first().expect("false body empty");
+                assert_eq!(
+                    false_statement,
+                    &Statement::Return(Expr::Var(Variable::new("x")))
+                );
+            }
+            _ => panic!("if statement not parsed as if statement"),
+        }
+    }
+
+    #[test]
+    fn while_statement() {
+        let program =
+            parse_ok("fn loop_func(x, y) { while true { x = x + 1; return x + y; } } fn main() {}");
+
+        let loop_func = program.functions.get("loop_func").unwrap();
+
+        let while_statement = loop_func.body.statements.first().unwrap();
+        matches!(while_statement, Statement::While(Expr::Bool(true), _));
+        match while_statement {
+            Statement::While(expr, body) => {
+                assert_eq!(expr, &Expr::Bool(true), "condition not parsed correctly");
+                let mut body_iter = body.iter();
+                let stmt = body_iter.next().expect("body empty");
+                assert_eq!(
+                    stmt,
+                    &Statement::Assignment(
+                        Variable::new("x"),
+                        Expr::BinOp(
+                            BinOp::Add,
+                            Box::new(Expr::Var(Variable::new("x"))),
+                            Box::new(Expr::Int(1))
+                        )
+                    )
+                );
+                let stmt = body_iter.next().expect("body not parsed correctly");
+                assert_eq!(
+                    stmt,
+                    &Statement::Return(Expr::BinOp(
+                        BinOp::Add,
+                        Box::new(Expr::Var(Variable::new("x"))),
+                        Box::new(Expr::Var(Variable::new("y")))
+                    ))
+                );
+            }
+            _ => panic!("while statement not parsed as while statement"),
+        }
     }
 
     // Functions
