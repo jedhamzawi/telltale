@@ -6,50 +6,225 @@
 \usepackage{graphicx}
 \usepackage{svg}
 \usepackage{listings}
+\newcommand{\ttlbrace}{\texttt{\char`\{}}
+\newcommand{\ttrbrace}{\texttt{\char`\}}}
+% Grammar nonterminal, e.g. \nt{expr} renders as <expr>.
+\newcommand{\nt}[1]{\ensuremath{\langle\textit{#1}\rangle}}
+\lstdefinelanguage{Telltale}{
+    morekeywords={
+        fn, var, return, if, else,
+        while, for, true, false, print
+    },
+    sensitive=true,
+    morecomment=[l]{//},
+    morecomment=[s]{/*}{*/},
+    morestring=[b]"
+}
 
-\title{ECS 240 Project Report}
-\author{Rajiv Choudhury, Jacob Hamzawi, Rishika Nigam, Gurpreet Singh}
+\title{ECS 240 Project Report - Telltale}
+\author{Rajiv Choudhury, Jacob Hamzawi,\\ Rishika Nigam, Gurpreet Singh}
 
 \begin{document}
 
 \maketitle
 
-\section{Complete Formal Grammar (In Progress)}
+\section{Introduction and Motivation}
 
-\newcommand{\concat}{%
-  \mathbin{{+}\mspace{-8mu}{+}}%
+\subsection{Problem Domain and Motivation}
+A function \emph{side effect} is a modification of state that outlives the function,
+that is, state not wholly contained within the function's scope.
+We say a function is \emph{pure} if it is free of side effects, and \emph{impure} if it has at least one.
+
+Side effects make code difficult to reason about: at a call site, a reader must inspect
+the callee and everything it calls to know what it may modify~\cite{cousot_purity_2005}.
+They can also make for less maintainable and modular code~\cite{hughes_why_1989,backus_can_1978}.
+Yet effects are often necessary, as with file I/O and random number generation: how do we allow them while mitigating their downsides?
+
+\subsection{Proposed Language}
+% TODO: Check if the description is correct
+Telltale is a toy systems language inspired by C and Rust. A function without an \texttt{impure} designation should not modify caller-owned variables. A designation lists the names of reference parameters that the function is permitted to modify. The following program illustrates the implemented syntax:
+\begin{lstlisting}
+fn impure(x) increment(&x) {
+    x = x + 1;
 }
+fn main() {
+    var x = 10;
+    increment(&x);
+    print(x);
+}
+\end{lstlisting}
+The expected printed result is 11. The annotation documents the mutation of the caller's variable. Main owns its local variable, so the mutation does not escape main through that variable. Printing is observable I/O, but the current language does not track I/O in its effect declarations. Thus our implemented notion of purity is narrower than full referential transparency.
+\subsection{Proposed Tool}
+We developed a shared parser and AST, an interpreter, a Rust source generator and a CLI. A standalone declaration checker is not integrated into either backend. After successfully building our tool you can directly run the executable for compilation using the command: \texttt{tt prog.tt -o prog.rs} which would convert the Telltale to Rust program.
+
+\subsection{Response to feedback}
+
+Here are some answers to the feedback on our presentation.
+
+\paragraph{Q1: Should a function calling an impure function also be declared impure? How can we prevent an impurity explosion?}
+
+A pure function should not produce externally observable side effects. Therefore, if a function calls an impure function whose effects are observable outside the calling function, those effects should also be reflected in the caller's impurity declaration. Otherwise, a developer could hide side effects by wrapping impure function calls inside functions declared as pure, defeating the purpose of Telltale. However, requiring every caller to explicitly declare all transitive side effects can lead to an \textbf{impurity explosion}, where impurity propagates throughout the call hierarchy, potentially reaching the main function. Furthermore, mutations restricted to a function's local state need not necessarily make that function impure.
+
+Our current implementation does not provide comprehensive interprocedural effect analysis. Automatically propagating externally observable effects while avoiding unnecessary impurity annotations remains an opportunity for future work. % This statement might change depending on the static analysis tool.
+
+\paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
+
+% TODO: Answer this question
+
+\paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
+
+%TODO: Answer this question
+
+\section{Goals}
+
+\paragraph{Minimum goal.} Our original minimum goal was a parser, interpreter and working Rust compiler for the core language. All three components exist for Telltale language. Rust rejects direct assignment through a shared reference, but the interpreter accepts such assignments and the declaration checker is incomplete. Full enforcement and backend equivalence remain unfinished.
+
+\paragraph{Target goal.} We had changed our target goal of making a static analysis tool. % TODO: Describe more about static analysis tool.
+\paragraph{Reach goal (not achieved).} We changed our reach goal from our proposal and updated in our presentation that we extend our program to support structs and IO.
+
+\section{Syntax and Semantics}
+\subsection{Grammar}
+The start symbol is \nt{program}; lexical rules, precedence, and return values are in Appendix.
 
 \begin{align*}
-  S &::= \\
-  %expressions
-  \texttt{<Int>} &::= 0 \mid \texttt{<NonZeroInt>} \\
-  \texttt{<NonZeroInt>} &::= \texttt{<NonZeroDigit>} \mid \texttt{<NonZeroInt>} \concat \texttt{<Digit>} \\
-  \texttt{<NonZeroDigit>} &::= 1 \mid 2 \mid 3 \mid 4 \mid 5 \mid 6 \mid 7 \mid 8 \mid 9 \\
-  \texttt{<Digit>} &::= 0 \mid \texttt{<NonZeroDigit>} \\
-  \texttt{<Exp>} &::= \texttt{<MultDivExp>} \mid \texttt{<Exp> <AddSubOp> <MultDivExp>}  \\
-  \texttt{<AddSubOp>} &::= + \mid - \\
-  \texttt{<MultDivExp>} &::= \texttt{<Factor>} \mid \texttt{<MultDivExp> <MultDivOp> <Factor>} \\
-  \texttt{<Factor>} &::= \texttt{<Int>} \mid \texttt{<Var>} \mid \texttt{(<Exp>)} \\
-  \texttt{<MultDivOp>} &::= * \mid / \\
-  %statements
-  \texttt{<Body>} &::= \texttt{<StmtList>} \mid \texttt{<Return>} \mid \texttt{<StmtList>} \concat \texttt{<Return>} \\
-  \texttt{<StmtList>} &::= \texttt{<Statement>} \mid \texttt{<StmtList>} \concat \texttt{<Statement>} \\
-  %TODO: statements: assignment, declaration, or function call
-  \texttt{<Statement>} &::= \texttt{<Declaration>;} \mid \texttt{<Assignment>;} \\
-  \texttt{<Declaration>} &::= \texttt{var <Var>} \mid \texttt{var <Var> = <Exp>} \\
-  \texttt{<Assignment>} &::= \texttt{<Var> = <Exp>} \\
-  \texttt{<Return>} &::= \texttt{<Exp>} \\
-  %TODO: function names?
-  \texttt{<Call>} &::= \texttt{<Var> = <Exp>} \\
-  %TODO: functions
-  \texttt{<Fn>} &::= \\
-  \texttt{<FnSig>} &::= \texttt{<Var>()} \\
-  %TODO: underscores; also function names are just variables names as far as I can tell
-  %TODO: variables, functions
-  \texttt{<Letter>} &::= [a-zA-Z] \\
-  \texttt{<Var>} &::= \texttt{<Letter>} \mid \texttt{<Var>} \concat \texttt{<Letter>} \mid \texttt{<Var>} \concat \texttt{<Digit>} \\
+  \nt{program} &::= \nt{decl} \mid \nt{decl}\ \nt{program} \\
+  \nt{decl} &::= \texttt{var}\ \nt{var}\texttt{;} \\
+    &\mid \texttt{fn}\ \nt{effects}\ \nt{func}\texttt{(}\nt{param}_1\texttt{,} \dots\texttt{,} \nt{param}_k\texttt{)}\ \ttlbrace\ \nt{body}\ \ttrbrace \\
+  \nt{param} &::= \nt{var} \mid \texttt{\&}\nt{var} \\
+  \nt{effects} &::= \epsilon
+     \mid \texttt{impure}
+     \mid \texttt{impure(}\nt{place}_1\texttt{,} \dots\texttt{,} \nt{place}_m\texttt{)} \\
+  \nt{body} &::= \nt{stmts} \mid \nt{stmts}\ \nt{expr} \\
+  \nt{stmts} &::= \nt{stmt}_1 \dots \nt{stmt}_j \\
+  \nt{stmt} &::= \texttt{var}\ \nt{var}\texttt{;}
+     \mid \texttt{var}\ \nt{var} \texttt{ = } \nt{expr}\texttt{;}
+     \mid \nt{place} \texttt{ = } \nt{expr}\texttt{;} \\
+    &\mid \nt{call}\texttt{;}
+     \mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
+    &\mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace\ \texttt{else}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
+  \nt{call} &::= \nt{func}\texttt{(}\nt{expr}_1\texttt{,} \dots\texttt{,} \nt{expr}_k\texttt{)} \\
+  \nt{place} &::= \nt{var} \mid \nt{place}\texttt{.}\nt{field} \mid \texttt{*}\nt{place} \\
+  \nt{expr} &::= \nt{int} \mid \nt{bool} \mid \nt{place} \mid \texttt{\&}\nt{place} \mid \nt{call}
+     \mid \texttt{(}\nt{expr}\texttt{)} \\
+    &\mid \nt{unop}\ \nt{expr} \mid \nt{expr}\ \nt{binop}\ \nt{expr} \\
+  \nt{bool} &::= \texttt{true} \mid \texttt{false} \\
+  \nt{unop} &::= \texttt{-} \mid \texttt{!} \\
+  \nt{binop} &::= \texttt{+} \mid \texttt{-} \mid \texttt{*} \mid \texttt{/}
+     \mid \texttt{==} \mid \texttt{!=} \mid \texttt{<} \mid \texttt{<=} \mid \texttt{>} \mid \texttt{>=}
+     \mid \texttt{\&\&} \mid \texttt{||}
 \end{align*}
+The last two rules use regular-expression notation. Identifiers exclude the reserved words \texttt{fn}, \texttt{var}, \texttt{return}, and \texttt{impure}. Whitespace and line comments beginning with \texttt{//} are ignored. Integer literals must fit the host's Rust \texttt{usize}. Leading zeros are accepted. Operators associate to the left, with multiplication and division binding more tightly than addition and subtraction. Function names must be unique and a parameterless \texttt{main} must exist. Calls are statements, not expressions; returns require an explicit keyword and semicolon. The parser does not enforce unique parameter names or validate every variable use.
 
+\subsection{Challenges}
+
+\section{Contribution Statement}
+% TODO: Each member must verify their allocation
+\paragraph{Rajiv Choudhury.} Assigned compiler development, where I developed a compiler which takes a Telltale language and compiles to a rust program.
+%\paragraph{Jacob Hamzawi.} Assigned core definitions and Static Analysis Tool Development.
+%\paragraph{Rishika Nigam.} Assigned parser development.
+%\paragraph{Gurpreet Singh.} Assigned interpreter development.
+\section{Conclusions}
+
+%%%%%%%%%%%%%%
+% References %
+%%%%%%%%%%%%%%
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+
+% Pasted Appendix from proposal.
+\appendix
+
+\section{Introduction and Motivation}
+\label{app:intro}
+
+Early Rust took our approach, treating functions as pure by default and marking I/O with an \texttt{io} keyword~\cite{hoare2013pure}, but its designers later removed the pure/impure separation.
+
+While Rust removed the \texttt{io}, \texttt{pred}, and other keywords related to pure/\allowbreak impure separation, it retains \texttt{mut} and \texttt{const} keywords to define mutability, significantly decreasing the possible surface area of mutation state.
+
+\section{Syntax and Semantics}
+\label{app:syntax}
+\label{app:structs}
+
+\nt{int} is a decimal literal from $0$ to $2^{31}-1$ (values are 32-bit signed integers).
+\nt{var}, \nt{func}, and \nt{field} are identifiers (letters, digits, and underscores, beginning with a letter) naming variables, functions, and struct fields.
+
+The grammar for \nt{expr} is ambiguous as written. Unary \texttt{*}, \texttt{\&}, \texttt{-}, and \texttt{!} bind tightest, then \texttt{*} and \texttt{/}, then \texttt{+} and \texttt{-}, then the comparisons, then \texttt{\&\&}, then \texttt{||}.
+Comparisons are non-associative; all other binary operators are left-associative.
+The condition of an \texttt{if} must evaluate to a boolean.
+A trailing \nt{expr} with no semicolon is the function's return value, as in Rust.
+
+
+\noindent A complete annotated example:
+
+\begin{lstlisting}
+fn pure_function(x, y) {
+    x + y
+}
+
+// global variable
+var z;
+
+// You must specify the data out of scope whose
+// state may change
+fn impure(z) add_to_z(x, y) {
+    z = x + y;
+}
+
+// Data reached through a reference is out of scope,
+// so writing through it must be declared
+fn impure(*r) increment(&r) {
+    *r = *r + 1;
+}
+
+// You can look at the program and see a full list
+// of all the things that could change state
+fn impure main() {
+    var x = 1;
+    var y = 2;
+    x = pure_function(x, y);
+    // mutated: z
+    add_to_z(x, y);
+    // mutated: x (through the reference)
+    increment(&x);
+}
+\end{lstlisting}
+
+\noindent Field-level declarations for structs (a target goal):
+
+\begin{lstlisting}
+// If variables have fields, those fields
+// must be declared
+fn impure(x.value, y.value) impure_function_struct(x, y) {
+    // mutates x
+    x.value = 1;
+    y.value = 1;
+}
+\end{lstlisting}
+
+\paragraph{Purity guarantees.}
+\label{app:guarantees}
+The purity check must guarantee that a call to a function declared \texttt{impure(}$p_1, \dots, p_m$\texttt{)} changes only $p_1, \dots, p_m$, and a call to a pure function changes no state outside its scope.
+The interpreter verifies this by comparing state before and after each call, so any violation exposes a bug in the purity check.
+
+\section{Architecture}
+\label{app:architecture}
+
+% \begin{figure}[h]
+%   \centering
+%   \includesvg[width=\linewidth,inkscapelatex=false]{architecture}
+%   \caption{Tool architecture, showing the interpreter and compiler paths from the shared core representation.}
+%   \label{fig:architecture}
+% \end{figure}
+
+
+\begin{enumerate}
+    \item \textbf{Source Code Input:} Raw source string of the custom language.
+    \item \textbf{Parser \& AST Builder:} Tokenizes the source text and constructs an Abstract Syntax Tree (AST) representing variables, functions, expressions, and purity annotations.
+    \item \textbf{Interpreter / Evaluator:} Directly evaluates the AST to execute programs for testing and validation, verifying state mutation constraints at runtime.
+    \item \textbf{Compiler \& Intermediate Representation (IR):} Transforms the AST into an intermediate representation where strict purity and state-modification checks are performed. It flags compilation errors if an unannotated function attempts out-of-scope mutations.
+    \item \textbf{Target Code Generation:} Translates the validated IR into target Rust source code, which can then be compiled and run natively.
+\end{enumerate}
 
 \end{document}
