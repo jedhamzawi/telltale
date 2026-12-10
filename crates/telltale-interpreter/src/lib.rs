@@ -191,16 +191,14 @@ impl fmt::Display for InterpretError {
                 found,
             } => write!(
                 f,
-                "function '{}' expected {} argument(s), found {}",
-                function_name, expected, found
+                "function '{function_name}' expected {expected} argument(s), found {found}"
             ),
             Self::ReferenceRequiresVariable => {
                 write!(f, "reference argument '&' must refer to a variable")
             }
             Self::ValueExpectedForReferenceParam(param) => write!(
                 f,
-                "reference parameter '{}' requires a '&<var>' argument",
-                param
+                "reference parameter '{param}' requires a '&<var>' argument"
             ),
             Self::DivisionByZero => write!(f, "attempt to divide by zero"),
         }
@@ -220,17 +218,20 @@ pub struct TelltaleInterpreter {
 }
 
 impl TelltaleInterpreter {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// execute a Telltale program  at main
-    pub fn interpret(&mut self, prog: &Telltale) {
-        self.interpret_with_return(prog)
-            .unwrap_or_else(|err| panic!("Runtime error while interpreting program: {err}"));
+    /// Execute a Telltale program  at main
+    pub fn interpret(&mut self, prog: &Telltale) -> Result<(), InterpretError> {
+        // drop the return value
+        self.interpret_with_return(prog).map(|_| ())
     }
 
-    /// execute a Telltale program starting at main and return its exit/return value
+    /// Execute a Telltale program starting at main and return its exit/return value
+    ///
+    /// In Telltale, the main function may return a value as an output
     pub fn interpret_with_return(
         &mut self,
         prog: &Telltale,
@@ -239,7 +240,7 @@ impl TelltaleInterpreter {
 
         // initialize global variables in declaration order
         for global in &prog.globals {
-            let val = self.eval_expr(&global.1, &[], &self.globals)?;
+            let val = self.eval_expr(&global.1, &[])?;
             let slot = Rc::new(RefCell::new(Some(val)));
             self.globals.insert(global.0.name.clone(), slot);
         }
@@ -260,87 +261,76 @@ impl TelltaleInterpreter {
         self.call_function(MAIN_FN_NAME, &[], &prog.functions, &mut Vec::new())
     }
 
-    fn resolve_slot<'a>(
-        name: &str,
-        call_stack: &'a [Scope],
-        globals: &'a Scope,
-    ) -> Option<&'a Slot> {
+    fn resolve_slot<'a>(&'a self, name: &str, call_stack: &'a [Scope]) -> Option<&'a Slot> {
         for scope in call_stack.iter().rev() {
             if let Some(slot) = scope.get(name) {
                 return Some(slot);
             }
         }
-        globals.get(name)
+        self.globals.get(name)
     }
 
-    fn read_var(
-        name: &str,
-        call_stack: &[Scope],
-        globals: &Scope,
-    ) -> Result<Value, InterpretError> {
-        let slot = Self::resolve_slot(name, call_stack, globals)
+    fn read_var(&self, name: &str, call_stack: &[Scope]) -> Result<Value, InterpretError> {
+        let slot = self
+            .resolve_slot(name, call_stack)
             .ok_or_else(|| InterpretError::UndefinedVariable(name.to_string()))?;
         slot.borrow()
             .ok_or_else(|| InterpretError::UninitializedVariable(name.to_string()))
     }
 
     fn write_var(
+        &mut self,
         name: &str,
         value: Value,
         call_stack: &[Scope],
-        globals: &Scope,
     ) -> Result<(), InterpretError> {
-        let slot = Self::resolve_slot(name, call_stack, globals)
+        let slot = self
+            .resolve_slot(name, call_stack)
             .ok_or_else(|| InterpretError::UndefinedVariable(name.to_string()))?;
         *slot.borrow_mut() = Some(value);
         Ok(())
     }
 
-    fn eval_expr(
-        &self,
-        expr: &Expr,
-        call_stack: &[Scope],
-        globals: &Scope,
-    ) -> Result<Value, InterpretError> {
+    fn eval_expr(&self, expr: &Expr, call_stack: &[Scope]) -> Result<Value, InterpretError> {
         match expr {
             Expr::Int(n) => Ok(Value::Int(*n)),
             Expr::Bool(b) => Ok(Value::Bool(*b)),
-            Expr::Var(var) => Self::read_var(&var.name, call_stack, globals),
+            Expr::Var(var) => self.read_var(&var.name, call_stack),
             Expr::BinOp(bin_op, lhs, rhs) => match bin_op {
                 BinOp::Add => {
-                    let a = self.eval_expr(lhs, call_stack, globals)?;
-                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    let a = self.eval_expr(lhs, call_stack)?;
+                    let b = self.eval_expr(rhs, call_stack)?;
                     Ok(a.wrapping_add(b)?)
                 }
                 BinOp::Sub => {
-                    let a = self.eval_expr(lhs, call_stack, globals)?;
-                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    let a = self.eval_expr(lhs, call_stack)?;
+                    let b = self.eval_expr(rhs, call_stack)?;
                     Ok(a.wrapping_sub(b)?)
                 }
                 BinOp::Mult => {
-                    let a = self.eval_expr(lhs, call_stack, globals)?;
-                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    let a = self.eval_expr(lhs, call_stack)?;
+                    let b = self.eval_expr(rhs, call_stack)?;
                     Ok(a.wrapping_mul(b)?)
                 }
                 BinOp::Div => {
-                    let a = self.eval_expr(lhs, call_stack, globals)?;
-                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    let a = self.eval_expr(lhs, call_stack)?;
+                    let b = self.eval_expr(rhs, call_stack)?;
                     Ok(a.div(b)?)
                 }
                 BinOp::LessThan => {
-                    let a = self.eval_expr(lhs, call_stack, globals)?;
-                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    let a = self.eval_expr(lhs, call_stack)?;
+                    let b = self.eval_expr(rhs, call_stack)?;
                     Ok(a.lt(b)?)
                 }
                 BinOp::Equal => {
-                    let a = self.eval_expr(lhs, call_stack, globals)?;
-                    let b = self.eval_expr(rhs, call_stack, globals)?;
+                    let a = self.eval_expr(lhs, call_stack)?;
+                    let b = self.eval_expr(rhs, call_stack)?;
                     Ok(a.eq(b)?)
                 }
             },
             Expr::UnaryOp(unary_op, expr) => match unary_op {
                 UnaryOp::Not => {
-                    let a = self.eval_expr(expr, call_stack, globals)?;
+                    let a = self.eval_expr(expr, call_stack)?;
                     Ok(a.not()?)
                 }
             },
@@ -388,16 +378,14 @@ impl TelltaleInterpreter {
             for (param, arg) in func.parameters.iter().zip(args.iter()) {
                 match (param, arg) {
                     (Parameter::Value(param_var), Argument::Expr(expr)) => {
-                        let val = self.eval_expr(expr, call_stack, &self.globals)?;
+                        let val = self.eval_expr(expr, call_stack)?;
                         frame.insert(param_var.name.clone(), Rc::new(RefCell::new(Some(val))));
                     }
                     (Parameter::Reference(param_var), Argument::Reference(arg_var)) => {
-                        let target_slot =
-                            Self::resolve_slot(&arg_var.name, call_stack, &self.globals)
-                                .ok_or_else(|| {
-                                    InterpretError::UndefinedVariable(arg_var.name.clone())
-                                })?
-                                .clone();
+                        let target_slot = self
+                            .resolve_slot(&arg_var.name, call_stack)
+                            .ok_or_else(|| InterpretError::UndefinedVariable(arg_var.name.clone()))?
+                            .clone();
                         frame.insert(param_var.name.clone(), target_slot);
                     }
                     (Parameter::Reference(param_var), Argument::Expr(_)) => {
@@ -453,7 +441,7 @@ impl TelltaleInterpreter {
         match stmt {
             Statement::Declaration(var, init_expr) => {
                 let initial_val = match init_expr {
-                    Some(expr) => Some(self.eval_expr(expr, call_stack, &self.globals)?),
+                    Some(expr) => Some(self.eval_expr(expr, call_stack)?),
                     None => None,
                 };
                 let current_scope = call_stack
@@ -464,13 +452,13 @@ impl TelltaleInterpreter {
             }
 
             Statement::Assignment(var, expr) => {
-                let val = self.eval_expr(expr, call_stack, &self.globals)?;
-                Self::write_var(&var.name, val, call_stack, &self.globals)?;
+                let val = self.eval_expr(expr, call_stack)?;
+                self.write_var(&var.name, val, call_stack)?;
                 Ok(ExecOutcome::Continue)
             }
 
             Statement::Return(expr) => {
-                let val = self.eval_expr(expr, call_stack, &self.globals)?;
+                let val = self.eval_expr(expr, call_stack)?;
                 Ok(ExecOutcome::Return(val))
             }
 
@@ -481,8 +469,8 @@ impl TelltaleInterpreter {
                 self.exec_function_call(function_name, arguments, functions, call_stack)?;
                 Ok(ExecOutcome::Continue)
             }
-            Statement::If(expr, statements, statements1) => unimplemented!(),
-            Statement::While(expr, statements) => unimplemented!(),
+            Statement::If(_expr, _statements, _statements1) => unimplemented!(),
+            Statement::While(_expr, _statements) => unimplemented!(),
         }
     }
 
@@ -502,11 +490,11 @@ impl TelltaleInterpreter {
                 }
                 match arg {
                     Argument::Expr(expr) => {
-                        let val = self.eval_expr(expr, call_stack, &self.globals)?;
+                        let val = self.eval_expr(expr, call_stack)?;
                         print!("{val}");
                     }
                     Argument::Reference(var) => {
-                        let val = Self::read_var(&var.name, call_stack, &self.globals)?;
+                        let val = self.read_var(&var.name, call_stack)?;
                         print!("{val}");
                     }
                 }
