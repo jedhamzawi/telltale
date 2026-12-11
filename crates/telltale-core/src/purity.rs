@@ -101,8 +101,7 @@ impl Parameter {
     /// given variable
     fn is_variable(&self, v: &Variable) -> bool {
         match &self {
-            Parameter::Value(variable) => variable == v,
-            Parameter::Reference(variable) => variable == v,
+            Parameter::Value(variable) | Parameter::Reference(variable) => variable == v,
         }
     }
 }

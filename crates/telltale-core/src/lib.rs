@@ -16,17 +16,15 @@ pub const MAIN_FN_NAME: &str = "main";
 
 pub type Integer = usize;
 
-/// A variable in the language that can contain any valid value (e.g. 'x', 'my_num')
+/// A variable in the language that can contain any valid value (e.g. `x`, `my_num`)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variable {
     pub name: String,
 }
 
 impl Variable {
-    pub fn new(name: impl ToString) -> Self {
-        Self {
-            name: name.to_string(),
-        }
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
     }
 }
 
@@ -163,7 +161,7 @@ pub enum Statement {
     // TODO: don't worry about multiple return statements
     Return(Expr),
     /// A function call
-    /// 'my_func(10)'
+    /// `my_func(10)`
     // TODO: function name as a different type instad of string?
     // TODO: always pass mutuable references in compiler!!!!!!!
     FunctionCall(FunctionCall),
@@ -224,8 +222,8 @@ pub struct ImpureDesignation {
 }
 
 /// A function in Telltale, taking the form
-/// 'fn my_func(x, y) { <BODY> }' or for impure
-/// functions 'fn impure(x) my_func(x, y) { <BODY> }'
+/// `fn my_func(x, y) { <BODY> }` or for impure
+/// functions `fn impure(x) my_func(x, y) { <BODY> }`
 #[derive(Debug, PartialEq)]
 pub struct Function {
     // TODO: should this be Variable? Or a different type?
