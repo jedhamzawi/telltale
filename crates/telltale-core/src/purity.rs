@@ -343,10 +343,7 @@ mod tests {
             }),
             parameters: vec![Parameter::Reference(Variable::new("x"))],
             body: Body {
-                statements: vec![Statement::Assignment(
-                    Variable::new("x"),
-                    IntExpr::Const(10),
-                )],
+                statements: vec![Statement::Assignment(Variable::new("x"), Expr::Int(10))],
             },
         };
         let result = function.check_purity(&globals);

@@ -1,11 +1,10 @@
-
-// Telltale parser
+//! Telltale parser
 
 use std::collections::HashMap;
 
 use telltale_core::{
-    Argument, Body, Function, FunctionCall, ImpureDesignation, IntExpr, MAIN_FN_NAME, Parameter,
-    Statement, Telltale, Variable,
+    Argument, BinOp, Body, Expr, Function, FunctionCall, ImpureDesignation, MAIN_FN_NAME,
+    Parameter, Statement, Telltale, UnaryOp, Variable,
 };
 
 mod error;
@@ -21,6 +20,7 @@ enum TokenKind {
     Impure,
     Identifier(String),
     Number(usize),
+    Bool(bool),
     Reference,
     LeftParen,
     RightParen,
@@ -33,6 +33,9 @@ enum TokenKind {
     Minus,
     Star,
     Slash,
+    Bang,
+    Less,
+    EqualEqual,
 }
 
 /// A token together with the location at which it begins.
@@ -53,6 +56,7 @@ impl TokenKind {
             TokenKind::Impure => "`impure`".to_string(),
             TokenKind::Identifier(name) => format!("identifier `{name}`"),
             TokenKind::Number(number) => format!("number `{number}`"),
+            TokenKind::Bool(boolean) => format!("boolean `{boolean}`"),
             TokenKind::Reference => "`&`".to_string(),
             TokenKind::LeftParen => "`(`".to_string(),
             TokenKind::RightParen => "`)`".to_string(),
@@ -65,6 +69,9 @@ impl TokenKind {
             TokenKind::Minus => "`-`".to_string(),
             TokenKind::Star => "`*`".to_string(),
             TokenKind::Slash => "`/`".to_string(),
+            TokenKind::Bang => "`!`".to_string(),
+            TokenKind::Less => "`<`".to_string(),
+            TokenKind::EqualEqual => "`==`".to_string(),
         }
     }
 }
@@ -114,9 +121,7 @@ impl Lexer {
         Some(ch)
     }
 
-    fn tokenize(
-        mut self,
-    ) -> Result<(Vec<Token>, usize, usize), TelltaleParseError> {
+    fn tokenize(mut self) -> Result<(Vec<Token>, usize, usize), TelltaleParseError> {
         let mut tokens = Vec::new();
 
         while let Some(ch) = self.peek() {
@@ -149,17 +154,15 @@ impl Lexer {
 
                 while let Some(next) = self.peek() {
                     if next.is_ascii_digit() {
-                        number.push(
-                            self.advance().expect("peeked character exists"),
-                        );
+                        number.push(self.advance().expect("peeked character exists"));
                     } else {
                         break;
                     }
                 }
 
-                let value = number.parse::<usize>().map_err(|_| {
-                    TelltaleParseError::InvalidNumber { line, column }
-                })?;
+                let value = number
+                    .parse::<usize>()
+                    .map_err(|_| TelltaleParseError::InvalidNumber { line, column })?;
 
                 tokens.push(Token {
                     kind: TokenKind::Number(value),
@@ -176,9 +179,7 @@ impl Lexer {
 
                 while let Some(next) = self.peek() {
                     if next.is_ascii_alphanumeric() || next == '_' {
-                        word.push(
-                            self.advance().expect("peeked character exists"),
-                        );
+                        word.push(self.advance().expect("peeked character exists"));
                     } else {
                         break;
                     }
@@ -189,6 +190,8 @@ impl Lexer {
                     "var" => TokenKind::Var,
                     "return" => TokenKind::Return,
                     "impure" => TokenKind::Impure,
+                    "true" => TokenKind::Bool(true),
+                    "false" => TokenKind::Bool(false),
                     _ => TokenKind::Identifier(word),
                 };
 
@@ -204,31 +207,36 @@ impl Lexer {
                 '}' => TokenKind::RightBrace,
                 ',' => TokenKind::Comma,
                 ';' => TokenKind::Semicolon,
-                '=' => TokenKind::Equal,
                 '+' => TokenKind::Plus,
                 '-' => TokenKind::Minus,
                 '*' => TokenKind::Star,
                 '/' => TokenKind::Slash,
                 '&' => TokenKind::Reference,
+                '<' => TokenKind::Less,
+                '!' => TokenKind::Bang,
+                '=' => {
+                    if self.peek_next().is_some_and(|next_ch| next_ch == '=') {
+                        // we have '==', so assume equal
+                        self.advance();
+                        TokenKind::EqualEqual
+                    } else {
+                        // next char is something else, so assume assign
+                        TokenKind::Equal
+                    }
+                }
 
                 unexpected => {
-                    return Err(
-                        TelltaleParseError::UnexpectedCharacter {
-                            character: unexpected,
-                            line,
-                            column,
-                        },
-                    );
+                    return Err(TelltaleParseError::UnexpectedCharacter {
+                        character: unexpected,
+                        line,
+                        column,
+                    });
                 }
             };
 
             self.advance();
 
-            tokens.push(Token {
-                kind,
-                line,
-                column,
-            });
+            tokens.push(Token { kind, line, column });
         }
 
         let (eof_line, eof_column) = self.location();
@@ -237,9 +245,7 @@ impl Lexer {
     }
 }
 
-fn tokenize(
-    input: &str,
-) -> Result<(Vec<Token>, usize, usize), TelltaleParseError> {
+fn tokenize(input: &str) -> Result<(Vec<Token>, usize, usize), TelltaleParseError> {
     Lexer::new(input).tokenize()
 }
 
@@ -253,11 +259,7 @@ struct Parser {
 }
 
 impl Parser {
-    fn new(
-        tokens: Vec<Token>,
-        eof_line: usize,
-        eof_column: usize,
-    ) -> Self {
+    fn new(tokens: Vec<Token>, eof_line: usize, eof_column: usize) -> Self {
         Self {
             tokens,
             position: 0,
@@ -278,17 +280,18 @@ impl Parser {
 
     fn current_location(&self) -> (usize, usize) {
         self.peek()
-            .map(|token| (token.line, token.column))
-            .unwrap_or((self.eof_line, self.eof_column))
+            .map_or((self.eof_line, self.eof_column), |token| {
+                (token.line, token.column)
+            })
     }
 
     fn unexpected_token(&self) -> TelltaleParseError {
         let (line, column) = self.current_location();
 
-        let found = self
-            .peek()
-            .map(|token| token.kind.description())
-            .unwrap_or_else(|| "end of input".to_string());
+        let found = self.peek().map_or_else(
+            || "end of input".to_string(),
+            |token| token.kind.description(),
+        );
 
         TelltaleParseError::UnexpectedToken {
             found,
@@ -297,10 +300,7 @@ impl Parser {
         }
     }
 
-    fn expect(
-        &mut self,
-        expected: TokenKind,
-    ) -> Result<(), TelltaleParseError> {
+    fn expect(&mut self, expected: TokenKind) -> Result<(), TelltaleParseError> {
         if self.peek().map(|token| &token.kind) == Some(&expected) {
             self.advance();
             Ok(())
@@ -309,9 +309,7 @@ impl Parser {
         }
     }
 
-    fn expect_identifier(
-        &mut self,
-    ) -> Result<String, TelltaleParseError> {
+    fn expect_identifier(&mut self) -> Result<String, TelltaleParseError> {
         match self.advance() {
             Some(Token {
                 kind: TokenKind::Identifier(name),
@@ -346,8 +344,7 @@ impl Parser {
         let mut function_locations = HashMap::new();
 
         while self.peek().is_some() {
-            let (function_line, function_column) =
-                self.current_location();
+            let (function_line, function_column) = self.current_location();
 
             let function = self.parse_function()?;
             let name = function.name.clone();
@@ -360,20 +357,17 @@ impl Parser {
                 });
             }
 
-            function_locations.insert(
-                name.clone(),
-                (function_line, function_column),
-            );
+            function_locations.insert(name.clone(), (function_line, function_column));
 
             functions.insert(name, function);
         }
 
-        let main = functions.get(MAIN_FN_NAME).ok_or_else(|| {
-            TelltaleParseError::MissingMainFunction {
+        let main = functions
+            .get(MAIN_FN_NAME)
+            .ok_or(TelltaleParseError::MissingMainFunction {
                 line: self.eof_line,
                 column: self.eof_column,
-            }
-        })?;
+            })?;
 
         // Main must not have parameters.
         if !main.parameters.is_empty() {
@@ -383,9 +377,7 @@ impl Parser {
                 .unwrap_or((self.eof_line, self.eof_column));
 
             return Err(TelltaleParseError::UnexpectedToken {
-                found:
-                    "parameters on `main` (main must not have parameters)"
-                        .to_string(),
+                found: "parameters on `main` (main must not have parameters)".to_string(),
                 line,
                 column,
             });
@@ -429,9 +421,7 @@ impl Parser {
     }
 
     // Parse impure(x, y).
-    fn parse_effects(
-        &mut self,
-    ) -> Result<Option<ImpureDesignation>, TelltaleParseError> {
+    fn parse_effects(&mut self) -> Result<Option<ImpureDesignation>, TelltaleParseError> {
         if !self.allow(TokenKind::Impure) {
             return Ok(None);
         }
@@ -440,9 +430,7 @@ impl Parser {
 
         let mut variables = Vec::new();
 
-        if self.peek().map(|token| &token.kind)
-            != Some(&TokenKind::RightParen)
-        {
+        if self.peek().map(|token| &token.kind) != Some(&TokenKind::RightParen) {
             loop {
                 let name = self.expect_identifier()?;
 
@@ -460,14 +448,10 @@ impl Parser {
     }
 
     // Parse function parameters.
-    fn parse_parameters(
-        &mut self,
-    ) -> Result<Vec<Parameter>, TelltaleParseError> {
+    fn parse_parameters(&mut self) -> Result<Vec<Parameter>, TelltaleParseError> {
         let mut parameters = Vec::new();
 
-        if self.peek().map(|token| &token.kind)
-            == Some(&TokenKind::RightParen)
-        {
+        if self.peek().map(|token| &token.kind) == Some(&TokenKind::RightParen) {
             return Ok(parameters);
         }
 
@@ -477,13 +461,9 @@ impl Parser {
             let name = self.expect_identifier()?;
 
             if is_reference {
-                parameters.push(Parameter::Reference(
-                    Variable::new(name),
-                ));
+                parameters.push(Parameter::Reference(Variable::new(name)));
             } else {
-                parameters.push(Parameter::Value(
-                    Variable::new(name),
-                ));
+                parameters.push(Parameter::Value(Variable::new(name)));
             }
 
             if !self.allow(TokenKind::Comma) {
@@ -501,9 +481,7 @@ impl Parser {
     fn parse_body(&mut self) -> Result<Body, TelltaleParseError> {
         let mut statements = Vec::new();
 
-        while self.peek().map(|token| &token.kind)
-            != Some(&TokenKind::RightBrace)
-        {
+        while self.peek().map(|token| &token.kind) != Some(&TokenKind::RightBrace) {
             if self.peek().is_none() {
                 return Err(self.unexpected_token());
             }
@@ -514,9 +492,7 @@ impl Parser {
         Ok(Body { statements })
     }
 
-    fn parse_statement(
-        &mut self,
-    ) -> Result<Statement, TelltaleParseError> {
+    fn parse_statement(&mut self) -> Result<Statement, TelltaleParseError> {
         match self.peek().map(|token| &token.kind) {
             // var x; or var x = 10;
             Some(TokenKind::Var) => {
@@ -531,10 +507,7 @@ impl Parser {
 
                     self.expect(TokenKind::Semicolon)?;
 
-                    Ok(Statement::Declaration(
-                        variable,
-                        Some(expression),
-                    ))
+                    Ok(Statement::Declaration(variable, Some(expression)))
                 } else {
                     self.expect(TokenKind::Semicolon)?;
 
@@ -562,13 +535,8 @@ impl Parser {
 
                     self.expect(TokenKind::Semicolon)?;
 
-                    Ok(Statement::Assignment(
-                        Variable { name },
-                        expression,
-                    ))
-                } else if self.peek().map(|token| &token.kind)
-                    == Some(&TokenKind::LeftParen)
-                {
+                    Ok(Statement::Assignment(Variable { name }, expression))
+                } else if self.peek().map(|token| &token.kind) == Some(&TokenKind::LeftParen) {
                     let call = self.parse_call_after_name(name)?;
 
                     self.expect(TokenKind::Semicolon)?;
@@ -584,67 +552,70 @@ impl Parser {
     }
 }
 
-// 7. PARSE ARITHMETIC EXPRESSIONS
-// Implemented using precedence climbing.
+// 7. PARSE EXPRESSIONS
 
 impl Parser {
-    fn parse_expression(
-        &mut self,
-        min_precedence: u8,
-    ) -> Result<IntExpr, TelltaleParseError> {
-        let mut left = self.parse_primary()?;
+    /// Precedence and AST operator for a token, if it's a binary operator.
+    fn binary_operator(kind: &TokenKind) -> Option<(u8, BinOp)> {
+        match kind {
+            TokenKind::Less => Some((1, BinOp::LessThan)),
+            TokenKind::EqualEqual => Some((1, BinOp::Equal)),
+            TokenKind::Plus => Some((2, BinOp::Add)),
+            TokenKind::Minus => Some((2, BinOp::Sub)),
+            TokenKind::Star => Some((3, BinOp::Mult)),
+            TokenKind::Slash => Some((3, BinOp::Div)),
+            _ => None,
+        }
+    }
 
-        loop {
-            let precedence = match self.peek().map(|token| &token.kind) {
-                Some(TokenKind::Plus | TokenKind::Minus) => 1,
-                Some(TokenKind::Star | TokenKind::Slash) => 2,
-                _ => break,
-            };
+    fn parse_expression(&mut self, min_precedence: u8) -> Result<Expr, TelltaleParseError> {
+        let mut left = self.parse_unary()?;
 
+        while let Some((precedence, operator)) = self
+            .peek()
+            .and_then(|token| Self::binary_operator(&token.kind))
+        {
             if precedence < min_precedence {
                 break;
             }
 
-            let operator = self
-                .advance()
-                .expect("operator was just peeked")
-                .kind;
-
+            self.advance().expect("operator was just peeked");
             let right = self.parse_expression(precedence + 1)?;
-
-            left = match operator {
-                TokenKind::Plus => {
-                    IntExpr::Add(Box::new(left), Box::new(right))
-                }
-
-                TokenKind::Minus => {
-                    IntExpr::Sub(Box::new(left), Box::new(right))
-                }
-
-                TokenKind::Star => {
-                    IntExpr::Mult(Box::new(left), Box::new(right))
-                }
-
-                TokenKind::Slash => {
-                    IntExpr::Div(Box::new(left), Box::new(right))
-                }
-
-                _ => unreachable!(
-                    "only arithmetic operators reach this point"
-                ),
-            };
+            left = Expr::BinOp(operator, Box::new(left), Box::new(right));
         }
 
         Ok(left)
     }
 
-    // Parse numbers, variables and parentheses.
-    fn parse_primary(&mut self) -> Result<IntExpr, TelltaleParseError> {
+    fn parse_unary(&mut self) -> Result<Expr, TelltaleParseError> {
+        // prefix operators like '!' bind tighter than any binary operator,
+        // so `!x < 3` parses as `(!x) < 3`
+        if self.peek().map(|token| &token.kind) == Some(&TokenKind::Bang) {
+            self.advance().expect("'!' was just peeked");
+            let operand = self.parse_unary()?;
+            return Ok(Expr::UnaryOp(UnaryOp::Not, Box::new(operand)));
+        }
+
+        self.parse_primary()
+    }
+
+    // Parse literals, variables and parentheses.
+    fn parse_primary(&mut self) -> Result<Expr, TelltaleParseError> {
         match self.advance() {
             Some(Token {
                 kind: TokenKind::Number(number),
                 ..
-            }) => Ok(IntExpr::Const(number)),
+            }) => Ok(Expr::Int(number)),
+
+            Some(Token {
+                kind: TokenKind::Bool(true),
+                ..
+            }) => Ok(Expr::Bool(true)),
+
+            Some(Token {
+                kind: TokenKind::Bool(false),
+                ..
+            }) => Ok(Expr::Bool(false)),
 
             Some(Token {
                 kind: TokenKind::Identifier(name),
@@ -652,20 +623,16 @@ impl Parser {
                 column,
             }) => {
                 // Function calls cannot currently be represented
-                // as IntExpr in the existing core AST.
-                if self.peek().map(|token| &token.kind)
-                    == Some(&TokenKind::LeftParen)
-                {
+                // in the core AST.
+                if self.peek().map(|token| &token.kind) == Some(&TokenKind::LeftParen) {
                     return Err(TelltaleParseError::UnexpectedToken {
-                        found:
-                            "function call in an integer expression"
-                                .to_string(),
+                        found: "function call in an expression".to_string(),
                         line,
                         column,
                     });
                 }
 
-                Ok(IntExpr::Var(Variable { name }))
+                Ok(Expr::Var(Variable { name }))
             }
 
             Some(Token {
@@ -693,29 +660,22 @@ impl Parser {
 // 8. PARSE FUNCTION CALLS
 
 impl Parser {
-    fn parse_call_after_name(
-        &mut self,
-        name: String,
-    ) -> Result<FunctionCall, TelltaleParseError> {
+    fn parse_call_after_name(&mut self, name: String) -> Result<FunctionCall, TelltaleParseError> {
         self.expect(TokenKind::LeftParen)?;
 
         let mut arguments = Vec::new();
 
-        if self.peek().map(|token| &token.kind)
-            != Some(&TokenKind::RightParen)
-        {
+        if self.peek().map(|token| &token.kind) != Some(&TokenKind::RightParen) {
             loop {
                 // Check whether this argument is a reference.
                 if self.allow(TokenKind::Reference) {
                     let variable_name = self.expect_identifier()?;
 
-                    arguments.push(Argument::Reference(
-                        Variable::new(variable_name),
-                    ));
+                    arguments.push(Argument::Reference(Variable::new(variable_name)));
                 } else {
                     let expression = self.parse_expression(0)?;
 
-                    arguments.push(Argument::IntExpr(expression));
+                    arguments.push(Argument::Expr(expression));
                 }
 
                 if !self.allow(TokenKind::Comma) {
@@ -757,26 +717,16 @@ fn source_end_location(source: &str) -> (usize, usize) {
 pub struct TelltaleParser {}
 
 impl TelltaleParser {
-    pub fn parse(
-        &self,
-        raw: &str,
-    ) -> Result<Telltale, TelltaleParseError> {
+    pub fn parse(&self, raw: &str) -> Result<Telltale, TelltaleParseError> {
         if raw.trim().is_empty() {
             let (line, column) = source_end_location(raw);
 
-            return Err(TelltaleParseError::EmptyInput {
-                line,
-                column,
-            });
+            return Err(TelltaleParseError::EmptyInput { line, column });
         }
 
         let (tokens, eof_line, eof_column) = tokenize(raw)?;
 
-        let mut parser = Parser::new(
-            tokens,
-            eof_line,
-            eof_column,
-        );
+        let mut parser = Parser::new(tokens, eof_line, eof_column);
 
         parser.parse_program()
     }
@@ -790,6 +740,8 @@ mod tests {
 
     use super::*;
 
+    // convenience functions
+
     fn parse_ok(source: &str) -> Telltale {
         TelltaleParser::default()
             .parse(source)
@@ -802,6 +754,46 @@ mod tests {
             .expect_err("Parsing should fail")
     }
 
+    /// Parses `source` and returns the statements in `main`'s body.
+    fn main_statements(source: &str) -> Vec<Statement> {
+        let mut program = parse_ok(source);
+
+        program
+            .functions
+            .remove("main")
+            .expect("program should have a main function")
+            .body
+            .statements
+    }
+
+    /// Parses `var x = <source>;` inside `main` and returns the initializer.
+    fn parse_initializer(source: &str) -> Expr {
+        let statements = main_statements(&format!("fn main() {{ var x = {source}; }}"));
+
+        match statements.into_iter().next() {
+            Some(Statement::Declaration(_, Some(expr))) => expr,
+            other => panic!("Expected an initialized declaration, got {other:?}"),
+        }
+    }
+
+    fn int(value: usize) -> Expr {
+        Expr::Int(value)
+    }
+
+    fn var(name: &str) -> Expr {
+        Expr::Var(Variable::new(name))
+    }
+
+    fn binop(operator: BinOp, left: Expr, right: Expr) -> Expr {
+        Expr::BinOp(operator, Box::new(left), Box::new(right))
+    }
+
+    fn not(operand: Expr) -> Expr {
+        Expr::UnaryOp(UnaryOp::Not, Box::new(operand))
+    }
+
+    // Programs and input
+
     #[test]
     fn empty_prog() {
         let program = parse_ok("fn main() {}");
@@ -813,10 +805,7 @@ mod tests {
     fn empty_input_has_location() {
         assert_eq!(
             parse_error(""),
-            TelltaleParseError::EmptyInput {
-                line: 1,
-                column: 1,
-            }
+            TelltaleParseError::EmptyInput { line: 1, column: 1 }
         );
     }
 
@@ -824,123 +813,165 @@ mod tests {
     fn whitespace_input_has_location() {
         assert_eq!(
             parse_error("   \n  "),
-            TelltaleParseError::EmptyInput {
-                line: 2,
-                column: 3,
-            }
+            TelltaleParseError::EmptyInput { line: 2, column: 3 }
         );
     }
 
     #[test]
+    fn comments() {
+        let statements = main_statements("fn main() { // comment\n var x = 10; }");
+
+        assert_eq!(statements.len(), 1);
+    }
+
+    // Statements
+
+    #[test]
     fn variable_declaration() {
-        let program = parse_ok("fn main() { var x; }");
+        let statements = main_statements("fn main() { var x; }");
 
-        let main = program.functions.get("main").unwrap();
-
-        assert!(matches!(
-            main.body.statements[0],
-            Statement::Declaration(_, None)
-        ));
+        assert!(matches!(statements[0], Statement::Declaration(_, None)));
     }
 
     #[test]
     fn variable_initialization() {
-        let program = parse_ok("fn main() { var x = 10; }");
-
-        let main = program.functions.get("main").unwrap();
-
-        assert!(matches!(
-            main.body.statements[0],
-            Statement::Declaration(
-                _,
-                Some(IntExpr::Const(10))
-            )
-        ));
+        assert_eq!(parse_initializer("10"), int(10));
     }
 
     #[test]
     fn assignment() {
-        let program =
-            parse_ok("fn main() { var x = 10; x = 20; }");
+        let statements = main_statements("fn main() { var x = 10; x = 20; }");
 
-        let main = program.functions.get("main").unwrap();
+        let Statement::Assignment(_, expr) = &statements[1] else {
+            panic!("Expected assignment, got {:?}", statements[1]);
+        };
 
-        assert!(matches!(
-            main.body.statements[1],
-            Statement::Assignment(_, IntExpr::Const(20))
-        ));
+        assert_eq!(*expr, int(20));
     }
 
     #[test]
     fn return_statement() {
-        let program = parse_ok("fn main() { return 10; }");
+        let statements = main_statements("fn main() { return 10; }");
 
-        let main = program.functions.get("main").unwrap();
+        let Statement::Return(expr) = &statements[0] else {
+            panic!("Expected return, got {:?}", statements[0]);
+        };
 
-        assert!(matches!(
-            main.body.statements[0],
-            Statement::Return(IntExpr::Const(10))
-        ));
+        assert_eq!(*expr, int(10));
     }
+
+    // Integer expressions
 
     #[test]
     fn addition() {
-        let program =
-            parse_ok("fn main() { var x = 10 + 20; }");
+        assert_eq!(
+            parse_initializer("10 + 20"),
+            binop(BinOp::Add, int(10), int(20))
+        );
+    }
 
-        let main = program.functions.get("main").unwrap();
-
-        assert!(matches!(
-            main.body.statements[0],
-            Statement::Declaration(
-                _,
-                Some(IntExpr::Add(_, _))
-            )
-        ));
+    #[test]
+    fn variable_in_expression() {
+        assert_eq!(
+            parse_initializer("y + 1"),
+            binop(BinOp::Add, var("y"), int(1))
+        );
     }
 
     #[test]
     fn operator_precedence() {
-        let program =
-            parse_ok("fn main() { var x = 10 + 20 * 3; }");
+        assert_eq!(
+            parse_initializer("10 + 20 * 3"),
+            binop(BinOp::Add, int(10), binop(BinOp::Mult, int(20), int(3)))
+        );
+    }
 
-        let main = program.functions.get("main").unwrap();
-
-        match &main.body.statements[0] {
-            Statement::Declaration(
-                _,
-                Some(IntExpr::Add(left, right)),
-            ) => {
-                assert!(matches!(**left, IntExpr::Const(10)));
-
-                assert!(matches!(**right, IntExpr::Mult(_, _)));
-            }
-
-            _ => panic!("Incorrect expression AST"),
-        }
+    #[test]
+    fn left_associativity() {
+        // (10 - 2) - 3, not 10 - (2 - 3)
+        assert_eq!(
+            parse_initializer("10 - 2 - 3"),
+            binop(BinOp::Sub, binop(BinOp::Sub, int(10), int(2)), int(3))
+        );
     }
 
     #[test]
     fn parentheses() {
-        let program =
-            parse_ok("fn main() { var x = (10 + 20) * 3; }");
+        assert_eq!(
+            parse_initializer("(10 + 20) * 3"),
+            binop(BinOp::Mult, binop(BinOp::Add, int(10), int(20)), int(3))
+        );
+    }
 
-        let main = program.functions.get("main").unwrap();
+    // Boolean expressions
 
-        assert!(matches!(
-            main.body.statements[0],
-            Statement::Declaration(
-                _,
-                Some(IntExpr::Mult(_, _))
-            )
-        ));
+    #[test]
+    fn boolean_literals() {
+        assert_eq!(parse_initializer("true"), Expr::Bool(true));
+        assert_eq!(parse_initializer("false"), Expr::Bool(false));
     }
 
     #[test]
-    fn function_parameters() {
-        let program = parse_ok(
-            "fn add(x, y) { return x + y; } fn main() {}",
+    fn less_than() {
+        assert_eq!(
+            parse_initializer("y < 10"),
+            binop(BinOp::LessThan, var("y"), int(10))
         );
+    }
+
+    #[test]
+    fn comparison_binds_looser_than_arithmetic() {
+        // (1 + 2) == 3
+        assert_eq!(
+            parse_initializer("1 + 2 == 3"),
+            binop(BinOp::Equal, binop(BinOp::Add, int(1), int(2)), int(3))
+        );
+    }
+
+    #[test]
+    fn negation() {
+        assert_eq!(parse_initializer("!true"), not(Expr::Bool(true)));
+        assert_eq!(parse_initializer("!!y"), not(not(var("y"))));
+    }
+
+    #[test]
+    fn not_binds_tightest() {
+        // (!y) < 3
+        assert_eq!(
+            parse_initializer("!y < 3"),
+            binop(BinOp::LessThan, not(var("y")), int(3))
+        );
+
+        // Parentheses override it
+        assert_eq!(
+            parse_initializer("!(y < 3)"),
+            not(binop(BinOp::LessThan, var("y"), int(3)))
+        );
+    }
+
+    #[test]
+    fn mixed_types_parse() {
+        // Type errors are the interpreter's job, not the parser's
+        assert_eq!(
+            parse_initializer("true + 1"),
+            binop(BinOp::Add, Expr::Bool(true), int(1))
+        );
+    }
+
+    #[test]
+    fn function_call_in_expression_is_rejected() {
+        assert!(matches!(
+            parse_error("fn main() { var x = f(10); }"),
+            TelltaleParseError::UnexpectedToken { found, .. }
+                if found == "function call in an expression"
+        ));
+    }
+
+    // Functions
+
+    #[test]
+    fn function_parameters() {
+        let program = parse_ok("fn add(x, y) { return x + y; } fn main() {}");
 
         let add = program.functions.get("add").unwrap();
 
@@ -949,132 +980,43 @@ mod tests {
 
     #[test]
     fn function_call() {
-        let program = parse_ok("fn main() { print(10); }");
+        let statements = main_statements("fn main() { print(10); }");
 
-        let main = program.functions.get("main").unwrap();
+        let Statement::FunctionCall(call) = &statements[0] else {
+            panic!("Expected function call, got {:?}", statements[0]);
+        };
 
-        assert!(matches!(
-            &main.body.statements[0],
-            Statement::FunctionCall(FunctionCall {
-                function_name,
-                arguments
-            }) if function_name == "print"
-                && arguments == &vec![
-                    Argument::IntExpr(IntExpr::Const(10))
-                ]
-        ));
+        assert_eq!(call.function_name, "print");
+        assert_eq!(call.arguments, vec![Argument::Expr(int(10))]);
     }
 
     #[test]
     fn function_call_arguments() {
-        let program = parse_ok("fn main() { add(10, 20); }");
+        let statements = main_statements("fn main() { add(10, 20); }");
 
-        let main = program.functions.get("main").unwrap();
+        let Statement::FunctionCall(call) = &statements[0] else {
+            panic!("Expected function call, got {:?}", statements[0]);
+        };
 
-        match &main.body.statements[0] {
-            Statement::FunctionCall(call) => {
-                assert_eq!(call.function_name, "add");
-                assert_eq!(call.arguments.len(), 2);
-            }
-
-            _ => panic!("Expected function call"),
-        }
+        assert_eq!(call.function_name, "add");
+        assert_eq!(
+            call.arguments,
+            vec![Argument::Expr(int(10)), Argument::Expr(int(20))]
+        );
     }
 
     #[test]
     fn impure_function() {
-        let program = parse_ok(
-            "fn impure(x) update(y) {} fn main() {}",
-        );
+        let program = parse_ok("fn impure(x) update(y) {} fn main() {}");
 
         let update = program.functions.get("update").unwrap();
 
         assert!(update.impure_designation.is_some());
 
         assert_eq!(
-            update.impure_designation
-                .as_ref()
-                .unwrap()
-                .variables
-                .len(),
+            update.impure_designation.as_ref().unwrap().variables.len(),
             1
         );
-    }
-
-    #[test]
-    fn missing_main_reports_eof_location() {
-        assert_eq!(
-            parse_error("fn add(x, y) {}"),
-            TelltaleParseError::MissingMainFunction {
-                line: 1,
-                column: 16,
-            }
-        );
-    }
-
-    #[test]
-    fn main_with_parameters_reports_location() {
-        assert!(matches!(
-            parse_error("fn main(x) {}"),
-            TelltaleParseError::UnexpectedToken { .. }
-        ));
-    }
-
-    #[test]
-    fn duplicate_function_reports_location() {
-        assert_eq!(
-            parse_error("fn main() {}\nfn main() {}"),
-            TelltaleParseError::DuplicateFunction {
-                name: "main".to_string(),
-                line: 2,
-                column: 1,
-            }
-        );
-    }
-
-    #[test]
-    fn missing_semicolon_reports_found_token() {
-        assert!(matches!(
-            parse_error("fn main() { var x = 10 }"),
-            TelltaleParseError::UnexpectedToken {
-                found,
-                line: 1,
-                column: 24
-            } if found == "`}`"
-        ));
-    }
-
-    #[test]
-    fn missing_brace_reports_eof() {
-        assert!(matches!(
-            parse_error("fn main() {"),
-            TelltaleParseError::UnexpectedToken {
-                found,
-                ..
-            } if found == "end of input"
-        ));
-    }
-
-    #[test]
-    fn invalid_character_reports_location() {
-        assert_eq!(
-            parse_error("fn main() { @ }"),
-            TelltaleParseError::UnexpectedCharacter {
-                character: '@',
-                line: 1,
-                column: 13,
-            }
-        );
-    }
-
-    #[test]
-    fn comments() {
-        let program =
-            parse_ok("fn main() { // comment\n var x = 10; }");
-
-        let main = program.functions.get("main").unwrap();
-
-        assert_eq!(main.body.statements.len(), 1);
     }
 
     #[test]
@@ -1091,14 +1033,7 @@ mod tests {
             Some(Statement::FunctionCall(call)) => {
                 assert_eq!(
                     call.arguments,
-                    vec![
-                        Argument::IntExpr(
-                            IntExpr::Var(Variable::new("x"))
-                        ),
-                        Argument::IntExpr(
-                            IntExpr::Var(Variable::new("x"))
-                        ),
-                    ]
+                    vec![Argument::Expr(var("x")), Argument::Expr(var("x"))]
                 );
             }
 
@@ -1148,6 +1083,72 @@ mod tests {
                 Parameter::Reference(Variable::new("x")),
                 Parameter::Reference(Variable::new("y")),
             ]
+        );
+    }
+
+    // Errors
+
+    #[test]
+    fn missing_main_reports_eof_location() {
+        assert_eq!(
+            parse_error("fn add(x, y) {}"),
+            TelltaleParseError::MissingMainFunction {
+                line: 1,
+                column: 16,
+            }
+        );
+    }
+
+    #[test]
+    fn main_with_parameters_reports_location() {
+        assert!(matches!(
+            parse_error("fn main(x) {}"),
+            TelltaleParseError::UnexpectedToken { .. }
+        ));
+    }
+
+    #[test]
+    fn duplicate_function_reports_location() {
+        assert_eq!(
+            parse_error("fn main() {}\nfn main() {}"),
+            TelltaleParseError::DuplicateFunction {
+                name: "main".to_string(),
+                line: 2,
+                column: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn missing_semicolon_reports_found_token() {
+        assert!(matches!(
+            parse_error("fn main() { var x = 10 }"),
+            TelltaleParseError::UnexpectedToken {
+                found,
+                line: 1,
+                column: 24
+            } if found == "`}`"
+        ));
+    }
+
+    #[test]
+    fn missing_brace_reports_eof() {
+        assert!(matches!(
+            parse_error("fn main() {"),
+            TelltaleParseError::UnexpectedToken { found, .. }
+                if found == "end of input"
+        ));
+    }
+
+    #[test]
+    fn invalid_character_reports_location() {
+        assert_eq!(
+            parse_error("fn main() { @ }"),
+            TelltaleParseError::UnexpectedCharacter {
+                character: '@',
+                line: 1,
+                column: 13,
+            }
         );
     }
 
