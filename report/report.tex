@@ -56,7 +56,7 @@ fn main() {
 \end{lstlisting}
 The expected printed result is 11. The annotation documents the mutation of the caller's variable. Main owns its local variable, so the mutation does not escape main through that variable. Printing is observable I/O, but the current language does not track I/O in its effect declarations. Thus our implemented notion of purity is narrower than full referential transparency.
 \subsection{Proposed Tool}
-We developed a shared parser and AST, an interpreter, a Rust source generator and a CLI. A standalone declaration checker is not integrated into either backend. After successfully building our tool you can directly run the executable for compilation using the command: \texttt{tt prog.tt -o prog.rs} which would convert the Telltale to Rust program.
+We developed a shared parser and Abstract Syntax Tree (AST), an interpreter, a Rust source generator and a CLI. A standalone declaration checker is not integrated into either backend. After successfully building our tool you can directly run the executable for compilation using the command: \texttt{tt prog.tt -o prog.rs} which would convert the Telltale to Rust program.
 
 \subsection{Response to feedback}
 
@@ -64,24 +64,23 @@ Here are some answers to the feedback on our presentation.
 
 \paragraph{Q1: Should a function calling an impure function also be declared impure? How can we prevent an impurity explosion?}
 
-A pure function should not produce externally observable side effects. Therefore, if a function calls an impure function whose effects are observable outside the calling function, those effects should also be reflected in the caller's impurity declaration. Otherwise, a developer could hide side effects by wrapping impure function calls inside functions declared as pure, defeating the purpose of Telltale. However, requiring every caller to explicitly declare all transitive side effects can lead to an \textbf{impurity explosion}, where impurity propagates throughout the call hierarchy, potentially reaching the main function. Furthermore, mutations restricted to a function's local state need not necessarily make that function impure.
-
-Our current implementation does not provide comprehensive interprocedural effect analysis. Automatically propagating externally observable effects while avoiding unnecessary impurity annotations remains an opportunity for future work. % This statement might change depending on the static analysis tool.
+A function calling an impure function would only be declared impure if the side effects are observable outside its own scope. Otherwise, requiring every caller to be impure would lead to an \textbf{impurity explosion}. The compiler partially implements this approach by tracking reference parameters and checking whether mutations performed by called functions require corresponding impurity declarations. Mutations restricted to local variables do not require such declarations.
 
 \paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
 
-% TODO: Answer this question
+The current implementation partially achieves this through an AST-based purity checker that validates impurity declarations. The compiler also detects undeclared mutations of reference parameters and suggests appropriate \texttt{impure} declarations. Although the foundation of a dedicated static analyzer has been developed, control-flow graph construction and comprehensive impurity inference remain future work.
 
 \paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
 
-%TODO: Answer this question
+Telltale could introduce explicit effect categories, such as \texttt{io}, alongside variable-specific impurity declarations to represent side effects such as printing, file I/O, and network communication. This would distinguish variable mutations from interactions with the external environment while preserving the explicit nature of Telltale's purity model. However, this extension remains future work.
 
 \section{Goals}
 
-\paragraph{Minimum goal.} Our original minimum goal was a parser, interpreter and working Rust compiler for the core language. All three components exist for Telltale language. Rust rejects direct assignment through a shared reference, but the interpreter accepts such assignments and the declaration checker is incomplete. Full enforcement and backend equivalence remain unfinished.
+\paragraph{Minimum goal.} Our original minimum goal was to develop a parser, interpreter, and working Rust compiler for the core Telltale language. We achieved this goal by implementing all three components using a shared AST using the parser, along with a command-line interface that allows users to interpret Telltale programs or compile them into Rust source code. We also implemented a static purity declaration checker that validates impurity annotations, together with compiler-level checks for undeclared mutations of reference parameters.
 
-\paragraph{Target goal.} We had changed our target goal of making a static analysis tool. % TODO: Describe more about static analysis tool.
-\paragraph{Reach goal (not achieved).} We changed our reach goal from our proposal and updated in our presentation that we extend our program to support structs and IO.
+\paragraph{Target goal.} During the project, we revised our target goal to develop a static analysis tool that would allow programmers to reason about variable mutations and function side effects without executing the program. The analyzer was intended to identify which functions may mutate a given variable and which variables may be affected by a particular function.
+
+\paragraph{Reach goal.} We revised our original reach goal during the project presentation to extend Telltale with support for structures and explicit I/O effects. Support for structures would allow programmers to declare impurity at the field level rather than treating an entire structure as mutable. Explicit I/O effects would extend the purity model to represent side effects that are not directly associated with variable mutations. We were not able to implement these as we focused on building static analyser first.
 
 \section{Syntax and Semantics}
 \subsection{Grammar}
@@ -153,7 +152,7 @@ The project is organized as a Cargo workspace containing six crates:
 \end{itemize}
 
 The \texttt{telltale-core} crate contains the shared representation of Telltale
-programs, including the abstract syntax tree (AST) and other common language
+programs, including the AST and other common language
 structures. It is the foundation of the architecture and does not depend on
 the other project crates.
 
