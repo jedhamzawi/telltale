@@ -1,6 +1,6 @@
 [package]
 name = "telltale-core"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 description = "The Telltale toy programming language, a project for ECS240 at UC Davis"
 
