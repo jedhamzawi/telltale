@@ -35,36 +35,26 @@ impl fmt::Display for Variable {
 /// An expression
 #[derive(Debug, PartialEq)]
 pub enum Expr {
-    /// An integer expression
-    Int(IntExpr),
-    /// A boolean expression
-    Bool(BoolExpr),
-}
-
-impl From<IntExpr> for Expr {
-    fn from(e: IntExpr) -> Self {
-        Expr::Int(e)
-    }
-}
-
-impl From<BoolExpr> for Expr {
-    fn from(e: BoolExpr) -> Self {
-        Expr::Bool(e)
-    }
-}
-
-#[derive(Debug, PartialEq)]
-pub enum IntExpr {
-    /// A integer literal (e.g. '10')
-    Const(usize),
-    /// A variable containing an integer (e.g. 'x = 10; x')
+    /// A variable containing either an integer (e.g. 'x = 10; x') or
+    /// a boolean (e.g. 'x = true; x')
+    ///
+    /// Telltale has no static typing, so we have no way of knowing what
+    /// the type of this variable is except at runtime. If the program
+    /// attempts to do something illegal (e.g. 'x = true; x + 1'), the
+    /// interpreter is responsible for giving a runtime error.
     Var(Variable),
-    /// Performing an operation on two integer expressions
-    Op(Box<Self>, IntOp, Box<Self>),
+    /// An integer literal (e.g. '10')
+    Int(usize),
+    /// An explicit boolean value (e.g. 'true' or 'false')
+    Bool(bool),
+    /// Performing a binary operation on two expressions
+    BinOp(BinOp, Box<Self>, Box<Self>),
+    /// Performaing a unary operation on one expression
+    UnaryOp(UnaryOp, Box<Self>),
 }
 
 #[derive(Debug, PartialEq)]
-pub enum IntOp {
+pub enum BinOp {
     /// Adding two integer expressions (e.g. 'x + 10')
     Add,
     /// Multiplying two integer expressions (e.g. 'x * 10')
@@ -75,21 +65,17 @@ pub enum IntOp {
     /// (see <https://doc.rust-lang.org/std/ops/trait.Div.html>)
     /// (e.g. 'x / 10')
     Div,
+    /// Checking whether the first integer expression is less than
+    /// the second
+    LessThan,
+    /// Checking whether the first expression equals the second
+    Equal,
 }
 
-// TODO: not used yet; we have no conditionals
 #[derive(Debug, PartialEq)]
-pub enum BoolExpr {
-    /// An explicit boolean value (e.g. 'true' or 'false')
-    Bool(bool),
-    /// A variable containing a boolean (e.g. 'x = true; x')
-    Var(Variable),
-    /// A negation of a boolean expression
-    Not(Box<Self>),
-    /// True if the left integer expression is less than the right
-    LessThan(IntExpr, IntExpr),
-    /// True if the left integer expression is equal to the right
-    Equal(IntExpr, IntExpr),
+pub enum UnaryOp {
+    /// Negating a boolean expression
+    Not,
 }
 
 // TODO: should this be a separate type..? Maybe not. Should references be
@@ -97,9 +83,9 @@ pub enum BoolExpr {
 /// An argument to a function call
 #[derive(Debug, PartialEq)]
 pub enum Argument {
-    /// An integer expression
-    /// '10 + 3', 'x', 'x * y', etc.
-    IntExpr(IntExpr),
+    /// An expression
+    /// '10 + 3', 'true', 'x', 'x * y', etc.
+    Expr(Expr),
     /// A reference to a variable
     /// '&x'
     Reference(Variable),
@@ -120,14 +106,14 @@ pub enum Statement {
     // TODO: should each of these variants be structs with named fields?
     /// Declaring a new variable, optionally assigning it a value
     /// 'var x;' or 'var x = 10;'
-    Declaration(Variable, Option<IntExpr>),
+    Declaration(Variable, Option<Expr>),
     /// Assigning a pre-existing variable
     /// 'x = 10;'
-    Assignment(Variable, IntExpr),
+    Assignment(Variable, Expr),
     /// A return statement
     /// 'return x;'
     // TODO: don't worry about multiple return statements
-    Return(IntExpr),
+    Return(Expr),
     /// A function call
     /// 'my_func(10)'
     // TODO: function name as a different type instad of string?
@@ -199,7 +185,7 @@ pub struct Function {
 /// A global assignment outside of a function's scope
 ///
 /// This is distinct from a [`Statement::Declaration`] because
-/// it is a declaration where the [`IntExpr`] is *required*. You cannot have
+/// it is a declaration where the [`Expr`] is *required*. You cannot have
 /// an uninitialized global variable. It's distinct from a
 /// [`Statement::Assignment`] because this isn't an assignment, but
 /// rather a declaration of a global variable followed by an assignment.
@@ -212,7 +198,7 @@ pub struct Function {
 // TODO: could we represent this instead as two part sequence, the first declaring
 // the variable, the second assigning it?
 #[derive(Debug, PartialEq)]
-pub struct GlobalAssignment(pub Variable, pub IntExpr);
+pub struct GlobalAssignment(pub Variable, pub Expr);
 
 /// A full, valid Telltale program
 #[derive(Debug, PartialEq)]

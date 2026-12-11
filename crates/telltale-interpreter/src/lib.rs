@@ -6,7 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use telltale_core::{
-    Argument, Body, Function, FunctionCall, IntExpr, MAIN_FN_NAME, Parameter, Statement, Telltale,
+    Argument, Body, Expr, Function, FunctionCall, MAIN_FN_NAME, Parameter, Statement, Telltale,
 };
 
 type Slot = Rc<RefCell<Option<usize>>>;
@@ -222,7 +222,7 @@ impl TelltaleInterpreter {
 
             for (param, arg) in func.parameters.iter().zip(args.iter()) {
                 match (param, arg) {
-                    (Parameter::Value(param_var), Argument::IntExpr(expr)) => {
+                    (Parameter::Value(param_var), Argument::Expr(expr)) => {
                         let val = self.eval_int_expr(expr, call_stack, &self.globals)?;
                         frame.insert(param_var.name.clone(), Rc::new(RefCell::new(Some(val))));
                     }
@@ -235,7 +235,7 @@ impl TelltaleInterpreter {
                                 .clone();
                         frame.insert(param_var.name.clone(), target_slot);
                     }
-                    (Parameter::Reference(param_var), Argument::IntExpr(_)) => {
+                    (Parameter::Reference(param_var), Argument::Expr(_)) => {
                         return Err(InterpretError::ValueExpectedForReferenceParam(
                             param_var.name.clone(),
                         ));
@@ -331,7 +331,7 @@ impl TelltaleInterpreter {
                     print!(" ");
                 }
                 match arg {
-                    Argument::IntExpr(expr) => {
+                    Argument::Expr(expr) => {
                         let val = self.eval_int_expr(expr, call_stack, &self.globals)?;
                         print!("{val}");
                     }
@@ -396,7 +396,7 @@ mod tests {
                             function_name: "add_to".to_string(),
                             arguments: vec![
                                 Argument::Reference(Variable::new("x")),
-                                Argument::IntExpr(IntExpr::Const(5)),
+                                Argument::Expr(IntExpr::Const(5)),
                             ],
                         }),
                         Statement::Return(IntExpr::Var(Variable::new("x"))),
@@ -449,7 +449,7 @@ mod tests {
                         Statement::Declaration(Variable::new("x"), Some(IntExpr::Const(10))),
                         Statement::FunctionCall(FunctionCall {
                             function_name: "inc_copy".to_string(),
-                            arguments: vec![Argument::IntExpr(IntExpr::Var(Variable::new("x")))],
+                            arguments: vec![Argument::Expr(IntExpr::Var(Variable::new("x")))],
                         }),
                         Statement::Return(IntExpr::Var(Variable::new("x"))),
                     ],
