@@ -119,6 +119,22 @@ pub enum Statement {
     // TODO: function name as a different type instad of string?
     // TODO: always pass mutuable references in compiler!!!!!!!
     FunctionCall(FunctionCall),
+    // An if statement
+    //
+    // If the boolean expression is true, execute the first list of
+    // statements, else the second
+    //
+    // A runtime error should result if the expression is an
+    // integer expression
+    If(Expr, Vec<Self>, Vec<Self>),
+    // A while statement
+    //
+    // If the boolean expression is true, execute the list of
+    // statements until it's *not* true
+    //
+    // A runtime error should result if the expression is an
+    // integer expression
+    While(Expr, Vec<Self>),
 }
 
 /// The body of a function: empty, a statement, or
