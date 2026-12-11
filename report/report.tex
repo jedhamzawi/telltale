@@ -6,6 +6,7 @@
 \usepackage{graphicx}
 \usepackage{svg}
 \usepackage{listings}
+\usepackage{enumitem}
 \newcommand{\ttlbrace}{\texttt{\char`\{}}
 \newcommand{\ttrbrace}{\texttt{\char`\}}}
 % Grammar nonterminal, e.g. \nt{expr} renders as <expr>.
@@ -115,13 +116,183 @@ The start symbol is \nt{program}; lexical rules, precedence, and return values a
 \end{align*}
 The last two rules use regular-expression notation. Identifiers exclude the reserved words \texttt{fn}, \texttt{var}, \texttt{return}, and \texttt{impure}. Whitespace and line comments beginning with \texttt{//} are ignored. Integer literals must fit the host's Rust \texttt{usize}. Leading zeros are accepted. Operators associate to the left, with multiplication and division binding more tightly than addition and subtraction. Function names must be unique and a parameterless \texttt{main} must exist. Calls are statements, not expressions; returns require an explicit keyword and semicolon. The parser does not enforce unique parameter names or validate every variable use.
 
+\section{Implementation}
+
+\subsection{Tool and Language Selection}
+The implementation of Telltale was written in Rust, with Cargo used as the build
+and package-management system. Rust was chosen for its strong type system,
+memory-safety guarantees, and abstractions that support the implementation of
+programming-language tools. Cargo made it straightforward to organize the
+project into multiple crates and manage their dependencies.
+
+\subsection{Incorporating Existing Tools}
+The development of Telltale relied on two external libraries:
+
+\begin{enumerate}
+    \item \textbf{Clap:} This library parses command-line arguments and commands
+    for the command-line interface (CLI).
+    \item \textbf{Anyhow:} This library supports error handling and the
+    propagation of errors between components of the toolchain.
+\end{enumerate}
+
+Apart from these libraries, the language implementation was developed from
+scratch. We did not use an external parser generator or a ready-made interpreter
+framework. This gave us control over the language syntax, its shared
+representation, and the implementation of its side-effect model.
+
+\subsection{Architecture of the Code}
+The project is organized as a Cargo workspace containing six crates:
+
+\begin{itemize}[nosep]
+    \item \texttt{telltale-core}
+    \item \texttt{telltale-parser}
+    \item \texttt{telltale-interpreter}
+    \item \texttt{telltale-compiler}
+    \item \texttt{telltale-cli}
+    \item \texttt{telltale-analyzer}
+\end{itemize}
+
+The \texttt{telltale-core} crate contains the shared representation of Telltale
+programs, including the abstract syntax tree (AST) and other common language
+structures. It is the foundation of the architecture and does not depend on
+the other project crates.
+
+The parser, interpreter, compiler, and analyzer depend on the core crate
+because they all operate on the shared representation of a Telltale program.
+The CLI depends on the other components and acts as the user-facing entry point.
+
+The proposed architecture is shown below.
+
+\begin{figure}[htbp]
+    \centering
+    % Save the architecture image as architecture.png in the same directory
+    % as this .tex file, or change the filename below to match your image.
+    \includegraphics[width=0.9\linewidth]{architecture.png}
+    \caption{High-level architecture of the Telltale project. The CLI
+    coordinates the components, while the core crate provides the shared
+    program representation.}
+    \label{fig:telltale-architecture}
+\end{figure}
+
+The core, parser, interpreter, compiler, and CLI were developed as independent
+modules. The analyzer was also created as a separate crate, but it was not
+completed. In particular, it did not reach the stage of performing the
+intended static analysis of variable mutations and function side effects.
+
+This modular design allowed the components to be developed separately while
+using the same representation of the language. However, it also meant that
+changes to the core representation could affect the other modules, making the
+design of the core especially important during the early stages of development.
+
+\subsection{Development}
+Several interrelated components had to be developed as part of the project.
+Although the implementation challenges varied, each component involved its
+own design and engineering decisions.
+
+\begin{enumerate}
+    \item \textbf{Language core representation:}
+    The \texttt{telltale-core} crate was one of the most critical components
+    because it defined the architecture on which the other components were
+    based. Decisions about how to represent expressions, statements,
+    functions, parameters, and impurity declarations affected the complexity
+    of the parser, interpreter, compiler, and analyzer. The shared
+    representation therefore had to be designed carefully, since changes to
+    it could affect the entire workspace.
+
+    \item \textbf{Parser:}
+    The parser was implemented from scratch in Rust. It performs tokenization
+    and parses function definitions, statements, and expressions. Arithmetic
+    expression parsing uses precedence climbing to enforce operator
+    precedence. The parser also supports reference parameters and arguments,
+    impurity declarations, and single-line comments.
+
+    \item \textbf{Interpreter:}
+    The interpreter executes programs represented by the shared AST.
+    Compared with the compiler, its implementation was more direct because
+    it evaluates the program rather than generating code in another
+    programming language.
+
+    \item \textbf{Compiler:}
+    The compiler translates Telltale programs into Rust source code. This was
+    more challenging than implementing the interpreter because Telltale
+    constructs had to be translated into corresponding Rust constructs.
+
+    \item \textbf{Command-line interface:}
+    The CLI was the easiest component to implement. It provides the user
+    interface for the toolchain and uses Clap to parse commands and arguments.
+    Its main responsibility is coordinating the other components rather than
+    implementing the language semantics.
+
+    \item \textbf{Analyzer:}
+    The analyzer was intended to perform static analysis of side effects by
+    identifying which functions mutate particular variables and which
+    variables may be mutated by a given function. However, it was not
+    implemented far enough to establish or complete an analysis approach.
+\end{enumerate}
+
 \subsection{Challenges}
+The design of the common core representation was challenging in that any choice made for the AST, the variables, the references, and the functions would impact the difficulty of the parser, interpreter, compiler, and analyzer.
+
+Expression types, specifically Boolean and integer expressions, and how incompatible operations should be treated, either at runtime or via static type checking, was another challenge.
+
+The main challenge remaining was the static analysis. We have not figured out what exactly we wanted the analyzer to find out about the variables' mutations and the functions' effects. Shadowing of variables also made it impossible to uniquely track variables by function and name only, and there was no need to use a control flow graph (CFG).
+
+In general, the analyzer was more challenging to specify compared to other components since the scope, information to gather, and methodology were not specified yet.
+
+\section{Results}
+
+Telltale's final implementation includes a parser, interpreter, compiler,
+purity checker, and command-line interface (CLI). The CLI is named
+\texttt{tt} and allows users to execute Telltale programs using the
+interpreter or to compile them into Rust source code.
+
+For example, a Telltale program may contain variable definitions,
+arithmetic operations, function calls, and modifying variables using
+references. The interpreter runs the program and prints its output.
+The compiler translates supported Telltale code into Rust code, which
+may be independently compiled and run.
+
+One of the most important features we implemented is the purity checker.
+It checks whether functions comply with their impurity declarations.
+This feature increases clarity of changes to variables and makes it
+easier to understand which parts of a program may change state.
+
+Besides, we implemented main language features such as variables,
+integer and Boolean expressions, \texttt{if} statements,
+\texttt{while} loops, function calls, references, and impurity
+declarations. The parser, interpreter, and compiler were implemented
+as separate modules which interact with the shared AST.
+
+However, there are still some unfinished features. The static analyzer
+was started but not implemented. Besides, we did not implement compiler
+support for \texttt{if} and \texttt{while} statements since these
+features were added later during development. That is why the interpreter
+supports more language features than the compiler.
+
+In conclusion, we have achieved our minimum goals: we have created an
+imperative language with a parser, interpreter, compiler, and purity
+checker. We have not reached our target goal of creating a static
+analysis tool. During development, we decided to concentrate more on
+extending the language and implementing its basic components before
+going further with the analyzer.
+
+One of the key design decisions was how impurity should behave when a
+function calls other impure functions. We decided that calling an
+impure function does not make the calling function impure. Instead,
+a function is impure when it modifies state outside of its scope.
+This approach prevents the need to propagate impurity declarations
+through the whole call hierarchy.
+
+The project contains about 2,715 lines of Rust code according to the
+Tokei report. In general, we are satisfied with the progress since we
+have implemented the language and created a basis for future work on
+static analysis.
 
 \section{Contribution Statement}
 % TODO: Each member must verify their allocation
 \paragraph{Rajiv Choudhury.} Assigned compiler development, where I developed a compiler which takes a Telltale language and compiles to a rust program.
 %\paragraph{Jacob Hamzawi.} Assigned core definitions and Static Analysis Tool Development.
-%\paragraph{Rishika Nigam.} Assigned parser development.
+\paragraph{Rishika Nigam.} Assigned parser development, where I developed the lexer and parser for Telltale language. The lexer first tokenizes the source code, and the parser constructs the Abstract Syntax Tree (AST) according to the language grammar.
 %\paragraph{Gurpreet Singh.} Assigned interpreter development.
 \section{Conclusions}
 
