@@ -7,7 +7,9 @@
 //! have the same input/output pairs as the interpreter.
 
 use std::collections::HashSet;
-use telltale_core::{Argument, Function, FunctionCall, IntExpr, Parameter, Statement, Telltale};
+use telltale_core::{
+    Argument, BinOp, Expr, Function, FunctionCall, Parameter, Statement, Telltale, UnaryOp,
+};
 
 #[derive(Debug, Default)]
 pub struct TelltaleCompiler {}
@@ -90,9 +92,12 @@ impl TelltaleCompiler {
                                     check(&var.name, &references)?;
                                 }
                             }
-                            (Argument::IntExpr(_), Parameter::Value(_)) => {}
+                            (Argument::Expr(_), Parameter::Value(_)) => {}
                             _ => {
-                                return Err(format!("Argument type mismatch for '{}'", target.name));
+                                return Err(format!(
+                                    "Argument type mismatch for '{}'",
+                                    target.name
+                                ));
                             }
                         }
                     }
@@ -163,35 +168,53 @@ impl TelltaleCompiler {
         }
     }
 
-    fn compile_expr(expr: &IntExpr, references: &HashSet<String>) -> String {
+    fn compile_expr(expr: &Expr, references: &HashSet<String>) -> String {
         match expr {
-            IntExpr::Const(value) => value.to_string(),
-
-            IntExpr::Var(var) => Self::compile_variable(&var.name, references),
-
-            IntExpr::Add(lhs, rhs) => format!(
-                "({} + {})",
-                Self::compile_expr(lhs, references),
-                Self::compile_expr(rhs, references)
-            ),
-
-            IntExpr::Sub(lhs, rhs) => format!(
-                "({} - {})",
-                Self::compile_expr(lhs, references),
-                Self::compile_expr(rhs, references)
-            ),
-
-            IntExpr::Mult(lhs, rhs) => format!(
-                "({} * {})",
-                Self::compile_expr(lhs, references),
-                Self::compile_expr(rhs, references)
-            ),
-
-            IntExpr::Div(lhs, rhs) => format!(
-                "({} / {})",
-                Self::compile_expr(lhs, references),
-                Self::compile_expr(rhs, references)
-            ),
+            Expr::Int(value) => value.to_string(),
+            Expr::Bool(value) => value.to_string(),
+            Expr::Var(var) => Self::compile_variable(&var.name, references),
+            Expr::BinOp(bin_op, lhs, rhs) => match bin_op {
+                // TODO: compiler does not catch when expressions are of the wrong type;
+                // with the addition of boolean expressions, we now can't be confident that
+                // an expression is appropriate where it's placed (e.g. 'var x = true; x + 1;');
+                // we need to have some kind of type-checking in the compiler, otherwise rustc
+                // will get mad (as it should)
+                //
+                // the interpreter does this checking
+                BinOp::Add => format!(
+                    "({} + {})",
+                    Self::compile_expr(lhs, references),
+                    Self::compile_expr(rhs, references)
+                ),
+                BinOp::Mult => format!(
+                    "({} * {})",
+                    Self::compile_expr(lhs, references),
+                    Self::compile_expr(rhs, references)
+                ),
+                BinOp::Sub => format!(
+                    "({} - {})",
+                    Self::compile_expr(lhs, references),
+                    Self::compile_expr(rhs, references)
+                ),
+                BinOp::Div => format!(
+                    "({} / {})",
+                    Self::compile_expr(lhs, references),
+                    Self::compile_expr(rhs, references)
+                ),
+                BinOp::LessThan => format!(
+                    "({} < {})",
+                    Self::compile_expr(lhs, references),
+                    Self::compile_expr(rhs, references)
+                ),
+                BinOp::Equal => format!(
+                    "({} == {})",
+                    Self::compile_expr(lhs, references),
+                    Self::compile_expr(rhs, references)
+                ),
+            },
+            Expr::UnaryOp(unary_op, expr) => match unary_op {
+                UnaryOp::Not => format!("(!{})", Self::compile_expr(expr, references)),
+            },
         }
     }
 
@@ -239,6 +262,12 @@ impl TelltaleCompiler {
             }
 
             Statement::FunctionCall(call) => self.compile_call(call, references, prog),
+            Statement::If(_expr, _statements, _statements1) => {
+                todo!("if statements are not supported currently")
+            }
+            Statement::While(_expr, _statements) => {
+                todo!("while statements are not supported currently")
+            }
         }
     }
 
@@ -253,7 +282,7 @@ impl TelltaleCompiler {
                 .arguments
                 .iter()
                 .map(|arg| match arg {
-                    Argument::IntExpr(expr) => Self::compile_expr(expr, references),
+                    Argument::Expr(expr) => Self::compile_expr(expr, references),
 
                     Argument::Reference(var) => Self::compile_variable(&var.name, references),
                 })
@@ -284,9 +313,7 @@ impl TelltaleCompiler {
             .iter()
             .zip(target.parameters.iter())
             .map(|(arg, param)| match (arg, param) {
-                (Argument::IntExpr(expr), Parameter::Value(_)) => {
-                    Self::compile_expr(expr, references)
-                }
+                (Argument::Expr(expr), Parameter::Value(_)) => Self::compile_expr(expr, references),
 
                 (Argument::Reference(var), Parameter::Reference(_)) => {
                     let variable = Self::compile_variable(&var.name, references);
