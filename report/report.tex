@@ -84,36 +84,78 @@ Telltale could introduce explicit effect categories, such as \texttt{io}, alongs
 
 \section{Syntax and Semantics}
 \subsection{Grammar}
-The start symbol is \nt{program}; lexical rules, precedence, and return values are in Appendix.
+The start symbol is \nt{program}; lexical rules, operator precedence, and dynamic typing constraints are detailed below. Let $k, m, j \ge 0$.
 
 \begin{align*}
-  \nt{program} &::= \nt{decl} \mid \nt{decl}\ \nt{program} \\
-  \nt{decl} &::= \texttt{var}\ \nt{var}\texttt{;} \\
-    &\mid \texttt{fn}\ \nt{effects}\ \nt{func}\texttt{(}\nt{param}_1\texttt{,} \dots\texttt{,} \nt{param}_k\texttt{)}\ \ttlbrace\ \nt{body}\ \ttrbrace \\
-  \nt{param} &::= \nt{var} \mid \texttt{\&}\nt{var} \\
+  \nt{program} &::= \epsilon \mid \nt{decl}\ \nt{program} \\
+  \nt{decl} &::= \texttt{var}\ \nt{var} \texttt{ = } \nt{expr}\texttt{;} \\
+    &\mid \texttt{fn}\ \nt{effects}\ \nt{func}\texttt{(}\nt{params}\texttt{)}\ \ttlbrace\ \nt{body}\ \ttrbrace \\
   \nt{effects} &::= \epsilon
-     \mid \texttt{impure}
-     \mid \texttt{impure(}\nt{place}_1\texttt{,} \dots\texttt{,} \nt{place}_m\texttt{)} \\
-  \nt{body} &::= \nt{stmts} \mid \nt{stmts}\ \nt{expr} \\
+     \mid \texttt{impure(}\nt{var}_1\texttt{,} \dots\texttt{,} \nt{var}_m\texttt{)} \\
+  \nt{params} &::= \epsilon \mid \nt{param}_1\texttt{,} \dots\texttt{,} \nt{param}_k \\
+  \nt{param} &::= \nt{var} \mid \texttt{\&}\nt{var} \\
+  \nt{body} &::= \nt{stmts} \\
   \nt{stmts} &::= \nt{stmt}_1 \dots \nt{stmt}_j \\
   \nt{stmt} &::= \texttt{var}\ \nt{var}\texttt{;}
      \mid \texttt{var}\ \nt{var} \texttt{ = } \nt{expr}\texttt{;}
-     \mid \nt{place} \texttt{ = } \nt{expr}\texttt{;} \\
-    &\mid \nt{call}\texttt{;}
-     \mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
+     \mid \nt{var} \texttt{ = } \nt{expr}\texttt{;} \\
+    &\mid \texttt{return}\ \nt{expr}\texttt{;}
+     \mid \nt{call}\texttt{;} \\
+    &\mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
     &\mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace\ \texttt{else}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
-  \nt{call} &::= \nt{func}\texttt{(}\nt{expr}_1\texttt{,} \dots\texttt{,} \nt{expr}_k\texttt{)} \\
-  \nt{place} &::= \nt{var} \mid \nt{place}\texttt{.}\nt{field} \mid \texttt{*}\nt{place} \\
-  \nt{expr} &::= \nt{int} \mid \nt{bool} \mid \nt{place} \mid \texttt{\&}\nt{place} \mid \nt{call}
+    &\mid \texttt{while}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
+  \nt{call} &::= \nt{func}\texttt{(}\nt{args}\texttt{)} \\
+  \nt{args} &::= \epsilon \mid \nt{arg}_1\texttt{,} \dots\texttt{,} \nt{arg}_k \\
+  \nt{arg} &::= \nt{expr} \mid \texttt{\&}\nt{var} \\
+  \nt{expr} &::= \nt{int} \mid \nt{bool} \mid \nt{var}
      \mid \texttt{(}\nt{expr}\texttt{)} \\
     &\mid \nt{unop}\ \nt{expr} \mid \nt{expr}\ \nt{binop}\ \nt{expr} \\
   \nt{bool} &::= \texttt{true} \mid \texttt{false} \\
-  \nt{unop} &::= \texttt{-} \mid \texttt{!} \\
+  \nt{unop} &::= \texttt{!} \\
   \nt{binop} &::= \texttt{+} \mid \texttt{-} \mid \texttt{*} \mid \texttt{/}
-     \mid \texttt{==} \mid \texttt{!=} \mid \texttt{<} \mid \texttt{<=} \mid \texttt{>} \mid \texttt{>=}
-     \mid \texttt{\&\&} \mid \texttt{||}
+     \mid \texttt{<} \mid \texttt{==}
 \end{align*}
-The last two rules use regular-expression notation. Identifiers exclude the reserved words \texttt{fn}, \texttt{var}, \texttt{return}, and \texttt{impure}. Whitespace and line comments beginning with \texttt{//} are ignored. Integer literals must fit the host's Rust \texttt{usize}. Leading zeros are accepted. Operators associate to the left, with multiplication and division binding more tightly than addition and subtraction. Function names must be unique and a parameterless \texttt{main} must exist. Calls are statements, not expressions; returns require an explicit keyword and semicolon. The parser does not enforce unique parameter names or validate every variable use.
+
+\paragraph{Lexical Rules:}
+Identifiers (\nt{var} and \nt{func}) begin with an ASCII letter followed by zero or more letters, digits, or underscores, excluding the reserved keywords \texttt{fn}, \texttt{var}, \texttt{return}, \texttt{impure}, \texttt{if}, \texttt{else}, \texttt{while}, \texttt{true}, and \texttt{false}. Integer literals (\nt{int}) are unsigned decimal numbers that fit in the host's Rust \texttt{usize} (\texttt{Integer = usize}); leading zeros are accepted. Whitespace and single-line comments beginning with \texttt{//} are ignored.
+
+\paragraph{Precedence and Associativity:}
+Parentheses \texttt{(...)} and unary logical negation \texttt{!} bind tightest, followed by multiplication \texttt{*} and integer division \texttt{/}, then addition \texttt{+} and subtraction \texttt{-}, and finally relational less-than \texttt{<} and equality \texttt{==}. Comparisons are non-associative, while all binary arithmetic operators associate to the left.
+
+\paragraph{Typing:}
+Telltale is dynamically typed: expressions evaluate at runtime to either an unsigned integer (\texttt{usize}) or a boolean (\texttt{bool}). Applying arithmetic operators or \texttt{<} to booleans, \texttt{!} to integers, or supplying a non-boolean condition to \texttt{if} or \texttt{while} produces a runtime error. Function calls are strictly statements rather than expressions, and functions return values exclusively through explicit \texttt{return} statements. Global declarations require an initializer expression (\texttt{var x = \nt{expr};}), whereas local declarations may omit it (\texttt{var x;}). Every valid program must define unique function names and include a parameterless \texttt{main} function as its sole entry point.
+
+
+\subsection{Semantics}
+
+We define the dynamic semantics of Telltale through our reference interpreter $I$ (\texttt{TelltaleInterpreter}) as a set of execution triples:
+\[
+  S = \{ (\text{INPUT}, P, \text{OUTPUT}) \mid P \text{ passes the purity check and } I(\text{INPUT}, P) \text{ produces } \text{OUTPUT} \}
+\]
+
+\paragraph{Purity Check:}
+Before running any code, the interpreter calls \texttt{check\_purity()} on the program $P$. If a function modifies out-of-scope state without declaring it in an \texttt{impure(...)} annotation, the interpreter rejects the program with a \texttt{PurityError} before execution begins. Programs that fail the purity check are not semantically valid and do not belong to $S$.
+
+\paragraph{Inputs and Outputs:}
+Telltale programs do not take command-line arguments, standard input, or file input, and all global variables must be initialized directly in the source code (\texttt{var x = \nt{expr};}). Therefore, $\text{INPUT}$ is always empty ($\epsilon$).
+
+When a valid program runs starting from the parameterless \texttt{main} function, $\text{OUTPUT}$ is either a runtime error (such as division by zero or an incompatible operator type) or a normal termination state containing three components:
+\begin{enumerate}[nosep]
+  \item \textbf{Standard output:} The lines printed by calls to the built-in \texttt{print} function. We added \texttt{print} during development for debugging and chose to keep it in the language as an allowed I/O operation that does not require an \texttt{impure} annotation.
+  \item \textbf{Final global state:} The final values of all global variables when \texttt{main} finishes executing.
+  \item \textbf{Return value of \texttt{main}:} An optional value (\texttt{Some(v)}) if \texttt{main} executes an explicit \texttt{return} statement, or \texttt{None} if \texttt{main} reaches the end of its body without returning.
+\end{enumerate}
+
+\paragraph{Runtime State and Scoping:}
+During execution, the interpreter tracks a global variable map and a call stack of local variable frames. Each variable maps to a shared mutable cell (\texttt{Rc<RefCell<Option<Value>>>}) that holds either a runtime value (\texttt{Int(usize)} or \texttt{Bool(bool)}) or \texttt{None} if declared without an initializer.
+
+Global variables are evaluated and stored in declaration order before \texttt{main} is called. When a variable is read or written, the interpreter searches the call stack from the innermost active frame outward, falling back to the global map. Accessing an undefined variable or reading a variable before it is initialized triggers a runtime error.
+
+\paragraph{Functions, Control Flow, and Expressions:}
+Function calls pass value arguments by copying the evaluated expression into a new local cell in the callee's frame. Reference arguments (\texttt{\&x}) alias the caller's existing cell directly into the callee's frame, allowing mutations inside the callee to update the caller's variable.
+
+Arithmetic operators (\texttt{+}, \texttt{-}, \texttt{*}, \texttt{/}) require integer operands and use wrapping unsigned arithmetic, raising a runtime error on division by zero. Less-than (\texttt{<}) compares two integers, equality (\texttt{==}) compares two values of the same type, and logical negation (\texttt{!}) requires a boolean. Both \texttt{if} and \texttt{while} statements require their condition expressions to evaluate to a boolean, raising a runtime error otherwise. Finally, executing \texttt{return \nt{expr};} immediately exits the current function with that value, whereas falling off the end of a function body returns \texttt{None}.
+
 
 \section{Implementation}
 
