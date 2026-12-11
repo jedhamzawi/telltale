@@ -314,6 +314,8 @@ impl Parser {
         }
     }
 
+    // clippy: allowing the value here just makes calling the function way more ergonomic
+    #[allow(clippy::needless_pass_by_value)]
     fn expect(&mut self, expected: TokenKind) -> Result<(), TelltaleParseError> {
         if self.peek().map(|token| &token.kind) == Some(&expected) {
             self.advance();
@@ -340,6 +342,8 @@ impl Parser {
         }
     }
 
+    // clippy: allowing the value here just makes calling the function way more ergonomic
+    #[allow(clippy::needless_pass_by_value)]
     fn allow(&mut self, allowed: TokenKind) -> bool {
         if self.peek().map(|token| &token.kind) == Some(&allowed) {
             self.advance();

@@ -1,4 +1,3 @@
-
 //! Telltale parser errors
 
 use std::error::Error;
@@ -7,10 +6,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TelltaleParseError {
     /// Source code is empty or contains only whitespace.
-    EmptyInput {
-        line: usize,
-        column: usize,
-    },
+    EmptyInput { line: usize, column: usize },
 
     /// A character was encountered that is not part of the language.
     UnexpectedCharacter {
@@ -28,16 +24,10 @@ pub enum TelltaleParseError {
     },
 
     /// An integer literal could not be represented as a usize.
-    InvalidNumber {
-        line: usize,
-        column: usize,
-    },
+    InvalidNumber { line: usize, column: usize },
 
     /// The program does not contain a main function.
-    MissingMainFunction {
-        line: usize,
-        column: usize,
-    },
+    MissingMainFunction { line: usize, column: usize },
 
     /// A function name was declared more than once.
     DuplicateFunction {
@@ -49,6 +39,7 @@ pub enum TelltaleParseError {
 
 impl TelltaleParseError {
     /// Returns the 1-based source line and column where the error occurred.
+    #[must_use]
     pub fn location(&self) -> (usize, usize) {
         match self {
             Self::EmptyInput { line, column }
@@ -56,9 +47,7 @@ impl TelltaleParseError {
             | Self::UnexpectedToken { line, column, .. }
             | Self::InvalidNumber { line, column }
             | Self::MissingMainFunction { line, column }
-            | Self::DuplicateFunction { line, column, .. } => {
-                (*line, *column)
-            }
+            | Self::DuplicateFunction { line, column, .. } => (*line, *column),
         }
     }
 }
@@ -96,10 +85,7 @@ impl fmt::Display for TelltaleParseError {
             }
 
             Self::InvalidNumber { line, column } => {
-                write!(
-                    f,
-                    "Invalid integer literal at line {line}, column {column}"
-                )
+                write!(f, "Invalid integer literal at line {line}, column {column}")
             }
 
             Self::MissingMainFunction { line, column } => {
@@ -109,11 +95,7 @@ impl fmt::Display for TelltaleParseError {
                 )
             }
 
-            Self::DuplicateFunction {
-                name,
-                line,
-                column,
-            } => {
+            Self::DuplicateFunction { name, line, column } => {
                 write!(
                     f,
                     "Duplicate function declaration '{name}' at line {line}, column {column}"

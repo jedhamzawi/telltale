@@ -7,6 +7,8 @@
 //! have the same input/output pairs as the interpreter.
 
 use std::collections::HashSet;
+use std::fmt::Write;
+
 use telltale_core::{
     Argument, BinOp, Expr, Function, FunctionCall, Parameter, Statement, Telltale, UnaryOp,
 };
@@ -15,6 +17,11 @@ use telltale_core::{
 pub struct TelltaleCompiler {}
 
 impl TelltaleCompiler {
+    /// Compile a [`Telltale`] program to a String of valid Rust code
+    ///
+    /// # Panics
+    ///
+    /// Panics on error, printing the raw error string to stderr
     pub fn compile(&mut self, prog: &Telltale) -> String {
         self.try_compile(prog)
             .unwrap_or_else(|error| panic!("{error}"))
@@ -32,7 +39,7 @@ impl TelltaleCompiler {
         }
 
         for function in prog.functions.values() {
-            code.push_str(&self.compile_function(function, prog));
+            code.push_str(&Self::compile_function(function, prog));
             code.push('\n');
         }
 
@@ -108,7 +115,7 @@ impl TelltaleCompiler {
         Ok(())
     }
 
-    fn compile_function(&self, function: &Function, prog: &Telltale) -> String {
+    fn compile_function(function: &Function, prog: &Telltale) -> String {
         let mut code = String::new();
         let mut references = HashSet::new();
 
@@ -140,17 +147,23 @@ impl TelltaleCompiler {
             ""
         };
 
-        code.push_str(&format!(
-            "fn {}({}){} {{\n",
+        let _ = writeln!(
+            code,
+            "fn {}({}){} {{",
             function.name,
             parameters.join(", "),
             return_type
-        ));
+        );
 
         for statement in &function.body.statements {
             code.push_str("    ");
 
-            code.push_str(&self.compile_statement(statement, &mut references, function, prog));
+            code.push_str(&Self::compile_statement(
+                statement,
+                &mut references,
+                function,
+                prog,
+            ));
 
             code.push('\n');
         }
@@ -162,7 +175,7 @@ impl TelltaleCompiler {
 
     fn compile_variable(name: &str, references: &HashSet<String>) -> String {
         if references.contains(name) {
-            format!("*{}", name)
+            format!("*{name}")
         } else {
             name.to_string()
         }
@@ -219,7 +232,6 @@ impl TelltaleCompiler {
     }
 
     fn compile_statement(
-        &self,
         statement: &Statement,
         references: &mut HashSet<String>,
         function: &Function,
@@ -255,13 +267,13 @@ impl TelltaleCompiler {
                 let value = Self::compile_expr(expr, references);
 
                 if function.name == "main" {
-                    format!("let _: usize = {}; return;", value)
+                    format!("let _: usize = {value}; return;")
                 } else {
-                    format!("return {};", value)
+                    format!("return {value};")
                 }
             }
 
-            Statement::FunctionCall(call) => self.compile_call(call, references, prog),
+            Statement::FunctionCall(call) => Self::compile_call(call, references, prog),
             Statement::If(_expr, _statements, _statements1) => {
                 todo!("if statements are not supported currently")
             }
@@ -271,12 +283,7 @@ impl TelltaleCompiler {
         }
     }
 
-    fn compile_call(
-        &self,
-        call: &FunctionCall,
-        references: &HashSet<String>,
-        prog: &Telltale,
-    ) -> String {
+    fn compile_call(call: &FunctionCall, references: &HashSet<String>, prog: &Telltale) -> String {
         if call.function_name == "print" {
             let arguments: Vec<String> = call
                 .arguments
@@ -318,7 +325,7 @@ impl TelltaleCompiler {
                 (Argument::Reference(var), Parameter::Reference(_)) => {
                     let variable = Self::compile_variable(&var.name, references);
 
-                    format!("&mut {}", variable)
+                    format!("&mut {variable}")
                 }
 
                 _ => panic!("Function argument type mismatch"),

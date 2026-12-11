@@ -41,7 +41,9 @@ fn parse(source_file: &Path) -> Result<Telltale, Error> {
 fn run(cmd: &RunCommand) -> Result<(), Error> {
     let program = parse(&cmd.source_file)?;
     let mut interpreter = TelltaleInterpreter::default();
-    interpreter.interpret(&program);
+    interpreter
+        .interpret(&program)
+        .context("Interpreter error")?;
     Ok(())
 }
 
@@ -61,11 +63,11 @@ fn construct_output_path(source_path: &Path) -> Result<PathBuf, Error> {
 fn compile(cmd: &CompileCommand) -> Result<(), Error> {
     let program = parse(&cmd.source_path)?;
     let mut compiler = TelltaleCompiler::default();
-    let compiled = compiler.try_compile(&program).map_err(Error::msg)?;
+    let compiled_prog = compiler.try_compile(&program).map_err(Error::msg)?;
     if cmd.stdout {
         let mut stdout = std::io::stdout();
         stdout
-            .write_all(compiled.as_bytes())
+            .write_all(compiled_prog.as_bytes())
             .context("Error writing to stdout")?;
     } else {
         // open our output file
@@ -94,7 +96,7 @@ fn compile(cmd: &CompileCommand) -> Result<(), Error> {
             )
         })?;
         output_file
-            .write_all(compiled.as_bytes())
+            .write_all(compiled_prog.as_bytes())
             .with_context(|| {
                 format!(
                     "Error writing to output Rust file '{}'",
