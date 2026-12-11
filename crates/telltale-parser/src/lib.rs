@@ -368,12 +368,13 @@ impl Parser {
             functions.insert(name, function);
         }
 
-        let main = functions.get(MAIN_FN_NAME).ok_or_else(|| {
+        let main = functions.get(MAIN_FN_NAME).ok_or(
             TelltaleParseError::MissingMainFunction {
                 line: self.eof_line,
                 column: self.eof_column,
-            }
-        })?;
+
+            },
+        )?;
 
         // Main must not have parameters.
         if !main.parameters.is_empty() {
