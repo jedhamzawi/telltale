@@ -578,16 +578,18 @@ impl Parser {
                 }
                 self.advance();
 
-                self.expect(TokenKind::Else)?;
-                self.expect(TokenKind::LeftBrace)?;
+                // the else block is optional; without one, the false branch is empty
                 let mut statements_if_false = Vec::new();
-                while let Some(token) = self.peek()
-                    && token.kind != TokenKind::RightBrace
-                {
-                    let statement = self.parse_statement()?;
-                    statements_if_false.push(statement);
+                if self.allow(TokenKind::Else) {
+                    self.expect(TokenKind::LeftBrace)?;
+                    while let Some(token) = self.peek()
+                        && token.kind != TokenKind::RightBrace
+                    {
+                        let statement = self.parse_statement()?;
+                        statements_if_false.push(statement);
+                    }
+                    self.advance();
                 }
-                self.advance();
                 Ok(Statement::If(
                     condition,
                     statements_if_true,
@@ -1118,6 +1120,23 @@ mod tests {
     }
 
     #[test]
+    fn if_statement_without_else() {
+        let statements = main_statements("fn main() { if true { return 1; } return 2; }");
+
+        assert_eq!(
+            statements,
+            vec![
+                Statement::If(
+                    Expr::Bool(true),
+                    vec![Statement::Return(int(1))],
+                    Vec::new()
+                ),
+                Statement::Return(int(2)),
+            ]
+        );
+    }
+
+    #[test]
     fn nested_if_statement() {
         let program = parse_ok(
             "fn func(x, y) { if (true) { if (false) { return x; } else { return y; } } else { return x; } } fn main() {}",
@@ -1383,6 +1402,21 @@ mod tests {
             TelltaleParseError::UnexpectedToken { found, .. }
                 if found == "end of input"
         ));
+    }
+
+    #[test]
+    fn missing_block_brace_reports_eof() {
+        for source in [
+            "fn main() { if true {",
+            "fn main() { if true { return 1; } else {",
+            "fn main() { while true {",
+        ] {
+            assert!(matches!(
+                parse_error(source),
+                TelltaleParseError::UnexpectedToken { found, .. }
+                    if found == "end of input"
+            ));
+        }
     }
 
     #[test]
