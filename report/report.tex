@@ -65,7 +65,7 @@ We developed a shared parser and Abstract Syntax Tree (AST), an interpreter, a R
 \subsection{Scope and Related Work}
 \label{sec:related}
 Tracking side effects is not a new problem: Haskell separates effects from pure code with monads~\cite{peyton_jones_imperative_1993}, and functional languages discourage them by design~\cite{hughes_why_1989}.
-Effect systems originated with Lucassen and Gifford~\cite{lucassen_polymorphic_1988} and Talpin and Jouvelot~\cite{talpin_type_1994}; Deterministic Parallel Java declares region and field paths in method signatures, close to our declarations~\cite{bocchino_type_2009}.
+Early work on effect systems includes Lucassen and Gifford~\cite{lucassen_polymorphic_1988} and Talpin and Jouvelot~\cite{talpin_type_1994}; Deterministic Parallel Java declares which memory regions a method reads and writes in its signature~\cite{bocchino_type_2009}.
 Other tools infer effects in existing Java~\cite{cousot_purity_2005} and Rust~\cite{zoghbi_auditing_2026} code.
 Our contribution was a small, formally specified imperative language with built-in side-effect checks.
 
@@ -75,20 +75,20 @@ Here are some answers to the feedback on our presentation (Q2 and Q3 are in Appe
 
 \paragraph{Q1: Should a function calling an impure function also be declared impure?}
 
-A function calling an impure function would only be declared impure if the side effects are observable outside its own scope. Otherwise, requiring every caller to be impure would lead to an \textbf{impurity explosion}.
+A function is only impure if it changes outside state itself, or passes its own reference parameter to a function that modifies it. If every caller had to be impure, it would lead to an \textbf{impurity explosion}.
 
 \paragraph{Suggestion: Allow \texttt{impure \ttlbrace\ttrbrace} blocks inside otherwise ``pure'' functions.}
 
-We received a suggestion to model impure usage inside an otherwise ``pure'' function with \texttt{impure \ttlbrace\ttrbrace} blocks, similar to \texttt{unsafe} blocks in Rust. The block would show exactly where the impure usage happens without declaring the whole function impure. We considered this and think it is a good design idea, but we did not complete it due to time, so it remains future work.
+We received a suggestion to model impure usage inside an otherwise ``pure'' function with \texttt{impure \ttlbrace\ttrbrace} blocks, similar to \texttt{unsafe} blocks in Rust. The block would show exactly where the impure usage happens without declaring the whole function impure. We considered this and think it is a good design idea, but we did not have time to implement it, so it remains future work.
 
 \section{Goals}
 \label{sec:goals}
 
-\paragraph{Minimum goal.} Our original minimum goal was to develop a parser, interpreter, and working compiler to Rust for the core Telltale language, where the compiler must error when a function modifies outside state without declaring it as \texttt{impure}. We achieved this goal by implementing all three components on top of a shared AST. We wrote the purity checker before the interpreter and compiler, so that declarations would actually be enforced. The compiler still has gaps (see Section~\ref{sec:results}).
+\paragraph{Minimum goal.} Our original minimum goal was to develop a parser, interpreter, and working compiler to Rust for the core Telltale language, where the compiler must error when a function modifies outside state without declaring it as \texttt{impure}. We mostly achieved this goal: we implemented all three components on top of a shared AST, but the compiler only gives this error for reference parameters. The compiler also has other gaps (see Section~\ref{sec:results}). We wrote the purity checker before the interpreter and compiler.
 
 \paragraph{Target goal.} Our original target goal was to add structs with field-level declarations (e.g.\ \texttt{impure(x.value)}; see Appendix~\ref{app:structs}) and file I/O. During the project, we swapped our target and reach goals, because an analysis tool would make better use of the purity declarations. The revised target goal was to develop a static analysis tool. The analyzer was intended to identify which functions may mutate a given variable and which variables may be affected by a particular function.
 
-We did not meet this goal. When we started on the analyzer, we realized that analysis would be uninteresting without boolean expressions, \texttt{if}, and \texttt{while}, since every function would just run from top to bottom. We decided to add those to the language first, and then only had time to start the analyzer.
+We did not meet this goal. When we started on the analyzer, we realized that analysis would be uninteresting without boolean expressions, \texttt{if}, and \texttt{while}, since every function would just run from top to bottom. We decided to add those to the language first, and then did not have time to finish the analyzer.
 
 \paragraph{Reach goal.} Our original reach goal was the static analysis tool. After the swap, our reach goal was to extend Telltale with support for structs and explicit I/O effects. We did not meet this goal either.
 \section{Syntax and Semantics}
@@ -179,7 +179,7 @@ We write $[\![e]\!]$ for the value of $e$ in the current state and $w$ for the n
   [\![e_1 \circ e_2]\!] &= ([\![e_1]\!] \circ [\![e_2]\!]) \bmod 2^w
     \ \text{ for integers, } \circ \in \{\texttt{+}, \texttt{-}, \texttt{*}\} \\
   [\![e_1\,\texttt{/}\,e_2]\!] &= \lfloor [\![e_1]\!] \div [\![e_2]\!] \rfloor
-    \ \text{ for integers, } [\![e_2]\!] \neq 0 \\
+    \ \text{ for integers, } [\![e_2]\!] \neq 0 \qquad [\![\texttt{(}e\texttt{)}]\!] = [\![e]\!] \\
   [\![e_1\,\texttt{<}\,e_2]\!] &= ([\![e_1]\!] < [\![e_2]\!])
     \ \text{ for integers} \qquad [\![\texttt{!}e]\!] = \neg [\![e]\!] \ \text{ for a boolean} \\
   [\![e_1\,\texttt{==}\,e_2]\!] &= ([\![e_1]\!] = [\![e_2]\!])
@@ -257,7 +257,7 @@ Error: Purity error: impure function not defined for
 mutation of 'x' in 'increment'; add impure(x)
 \end{lstlisting}
 
-This is the main result of our project: the first line of a function shows
+This is one of the most important features of our project: the first line of a function shows
 which of the caller's variables it may change, and the compiler rejects the
 function if that information is missing. Only the compiler does this, and only for
 reference parameters (see Appendix~\ref{app:purity}), so \texttt{tt run} accepts the program without
@@ -274,15 +274,15 @@ support global variables, and it gives every variable the type
 Compiled arithmetic can panic on overflow, where the interpreter wraps around.
 The interpreter also has the scoping problem from Section~\ref{sec:semantics}.
 
-In conclusion, we have achieved our minimum goal from
+In conclusion, we have mostly achieved our minimum goal from
 Section~\ref{sec:goals}, with the limitations above. We have not reached our target goal of creating a static
 analysis tool, or our reach goal of structs and explicit I/O effects.
 
 The project contains about 2,900 lines of Rust code according to Tokei~\cite{tokei}, including about 1,000 lines of tests.
 We spent about 5 to 6 hours in total on the core. The first working parser was written
 in the week of November 16, and the first working interpreter and compiler in
-the week of November 23. We returned to all three in the week of December 7,
-mainly to add boolean expressions, plus \texttt{if} and \texttt{while}. The analyzer took about
+the week of November 23. We returned to all three in the week of December 7
+to add boolean expressions, and added \texttt{if} and \texttt{while} to the parser and interpreter. The analyzer took about
 2 hours, the CLI 1 to 2 hours, the proposal 8 to 10 hours, and this report
 5 to 6 hours.
 \section{Contribution Statement}
@@ -346,7 +346,7 @@ After that, we would like to add \texttt{impure \ttlbrace\ttrbrace} blocks and w
 The purity checker validates the \texttt{impure(...)} declarations in a program before it is interpreted or compiled. It rejects the program unless all four of the following properties hold for every function that has a declaration.
 
 \paragraph{Every declared variable exists.}
-Each variable must be a parameter of the function or a global variable. Otherwise the declaration would name something that the caller does not know about, such as a local variable.
+Each variable must be a parameter of the function or a global variable.
 
 \paragraph{No declared variable is passed by value.}
 A by-value parameter is a copy, so changing it cannot affect the caller. This also applies if a global variable has the same name, since the parameter shadows it.
@@ -355,7 +355,7 @@ A by-value parameter is a copy, so changing it cannot affect the caller. This al
 Each variable may appear only once in a declaration. A repeated variable adds no information and is probably a mistake.
 
 \paragraph{Every declared variable may be modified.}
-Each variable must be assigned, or passed by reference to another function, somewhere in the body, including inside \texttt{if} and \texttt{while}. Without this, a declaration could list variables that the function never changes. The check only compares names in the AST. Passing a variable by reference counts even if the called function does not modify it, and so does an assignment that never runs. Assigning to a local variable that shadows the declared one also counts.
+Each variable must be assigned, or passed by reference to another function, somewhere in the body, including inside \texttt{if} and \texttt{while}. This catches some declared variables that the function never changes. The check only compares names in the AST. Passing a variable by reference counts even if the called function does not modify it, and so does an assignment that never runs. Assigning to a local variable that shadows the declared one also counts.
 
 \paragraph{What is not checked.}
 The checker does not report a modification that is missing from the declaration, including a change to a global variable. It also does not catch a function that changes a local variable of its caller by name, which our interpreter allows. The compiler separately rejects undeclared modifications of reference parameters, but the interpreter does not. The source code of the checker lists errors for missing declarations and for declared variables that are shadowed by a local, but we have not implemented them.
@@ -365,7 +365,7 @@ The checker does not report a modification that is missing from the declaration,
 
 Early Rust took our approach, treating functions as pure by default and marking I/O with an \texttt{io} keyword~\cite{hoare2013pure}, but its designers later removed the pure/impure separation.
 
-While Rust removed the \texttt{io}, \texttt{pred}, and other keywords related to pure/\allowbreak impure separation, it retains \texttt{mut} and \texttt{const} keywords to define mutability, significantly decreasing the possible surface area of mutation state.
+While Rust removed the \texttt{io}, \texttt{pred}, and other keywords related to pure/\allowbreak impure separation, it retains \texttt{mut} and \texttt{const} keywords to define mutability.
 
 \section{Field-Level Declarations for Structs (Future Work)}
 \label{app:structs}
@@ -426,7 +426,7 @@ These rules are part of the definition in Section~\ref{sec:semantics}.
 
 \paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
 
-The current implementation partially achieves this through an AST-based purity checker, shared by the interpreter and the compiler, that validates the impurity declarations already in the program. Only the compiler detects undeclared mutations of reference parameters and suggests appropriate \texttt{impure} declarations. We started a dedicated static analyzer, but impurity inference remains future work.
+Only partially. The compiler detects undeclared mutations of reference parameters and suggests the appropriate \texttt{impure} declaration. The shared purity checker only validates declarations already in the program. We started a dedicated static analyzer, but impurity inference remains future work.
 
 \paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
 
