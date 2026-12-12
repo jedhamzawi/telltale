@@ -46,7 +46,8 @@ They can also make for less maintainable and modular code~\cite{hughes_why_1989,
 Yet effects are often necessary, as with file I/O and random number generation: how do we allow them while mitigating their downsides?
 
 \subsection{Proposed Language}
-Telltale is a toy systems language inspired by C and Rust. A function without an \texttt{impure} designation should not modify caller-owned variables or globals. A designation lists the names of reference parameters and global variables that the function is permitted to modify. The following program illustrates the implemented syntax:
+\label{sec:language}
+Telltale is a toy systems language inspired by C and Rust. A function without an \texttt{impure} declaration should not modify caller-owned variables or globals. A declaration lists the names of reference parameters and global variables that the function is permitted to modify. The following program illustrates the implemented syntax:
 \begin{lstlisting}
 fn impure(x) increment(&x) {
     x = x + 1;
@@ -59,18 +60,18 @@ fn main() {
 \end{lstlisting}
 
 \subsection{Proposed Tool}
-We developed a shared parser and Abstract Syntax Tree (AST), an interpreter, a Rust source generator and a CLI. The command \texttt{tt compile prog.tt -o prog.rs} converts a Telltale program to Rust, while \texttt{tt run prog.tt} interprets it directly.
+We developed a shared parser and Abstract Syntax Tree (AST), an interpreter, a Rust source generator, and a command-line interface (CLI). The command \texttt{tt compile prog.tt -o prog.rs} converts a Telltale program to Rust, while \texttt{tt run prog.tt} interprets it directly.
 
 \subsection{Scope and Related Work}
 \label{sec:related}
-Tracking side effects is not a new problem: Haskell separates effects from pure code with the monad~\cite{peyton_jones_imperative_1993}, and functional languages discourage them by design~\cite{hughes_why_1989}.
+Tracking side effects is not a new problem: Haskell separates effects from pure code with monads~\cite{peyton_jones_imperative_1993}, and functional languages discourage them by design~\cite{hughes_why_1989}.
 Effect systems originated with Lucassen and Gifford~\cite{lucassen_polymorphic_1988} and Talpin and Jouvelot~\cite{talpin_type_1994}; Deterministic Parallel Java declares region and field paths in method signatures, close to our declarations~\cite{bocchino_type_2009}.
 Other tools infer effects in existing Java~\cite{cousot_purity_2005} and Rust~\cite{zoghbi_auditing_2026} code.
-Our contribution was a small, formally specified imperative language with built-in side effect checks.
+Our contribution was a small, formally specified imperative language with built-in side-effect checks.
 
-\subsection{Response to feedback}
+\subsection{Response to Feedback}
 
-Here are some answers to the feedback (Q2 and Q3 are in Appendix~\ref{app:feedback}).
+Here are some answers to the feedback on our presentation (Q2 and Q3 are in Appendix~\ref{app:feedback}).
 
 \paragraph{Q1: Should a function calling an impure function also be declared impure?}
 
@@ -89,7 +90,7 @@ We received a suggestion to model impure usage inside an otherwise ``pure'' func
 
 We did not meet this goal. When we started on the analyzer, we realized that analysis would be uninteresting without boolean expressions, \texttt{if}, and \texttt{while}, since every function would just run from top to bottom. We decided to add those to the language first, and then only had time to start the analyzer.
 
-\paragraph{Reach goal.} Our original reach goal was the static analysis tool. After the swap, our reach goal was to extend Telltale with support for structures and explicit I/O effects. We did not meet this goal either.
+\paragraph{Reach goal.} Our original reach goal was the static analysis tool. After the swap, our reach goal was to extend Telltale with support for structs and explicit I/O effects. We did not meet this goal either.
 \section{Syntax and Semantics}
 \subsection{Grammar}
 \label{sec:grammar}
@@ -153,14 +154,14 @@ We define the dynamic semantics of Telltale through our reference interpreter $I
 \end{align*}
 
 \paragraph{Purity Check:}
-Before running $P$, the interpreter checks all \texttt{impure(...)} annotations in it. Each listed name must be a reference parameter or a global variable, must not be a value parameter or a repeat, and must be assigned or passed by reference somewhere in the body (see Appendix~\ref{app:purity}). Programs that fail the purity check are not semantically valid and do not belong to $S$. The check does not look for mutations missing from an annotation, so the interpreter still runs programs with undeclared mutations.
+Before running $P$, the interpreter checks all \texttt{impure(...)} declarations in it. Each listed name must be a reference parameter or a global variable, must not be a value parameter or a repeat, and must be assigned or passed by reference somewhere in the body (see Appendix~\ref{app:purity}). Programs that fail the purity check are not semantically valid and do not belong to $S$. The check does not look for mutations missing from a declaration, so the interpreter still runs programs with undeclared mutations.
 
 \paragraph{Inputs and Outputs:}
 $\text{INPUT}$ is the starting state of the global variables as written in $P$, which may be empty. Global variables are evaluated and stored in declaration order before \texttt{main} is called. Edge cases are in Appendix~\ref{app:edge}.
 
 When a valid program runs starting from the parameterless \texttt{main} function, $\text{OUTPUT}$ contains two components:
 \begin{enumerate}[nosep]
-  \item \textbf{Standard output:} Everything printed by calls to the built-in \texttt{print} function, including before a runtime error. We added \texttt{print} during development for debugging and chose to keep it in the language as an allowed I/O operation that does not require an \texttt{impure} annotation.
+  \item \textbf{Standard output:} Everything printed by calls to the built-in \texttt{print} function, including before a runtime error. We added \texttt{print} during development for debugging and chose to keep it in the language as an allowed I/O operation that does not require an \texttt{impure} declaration.
   \item \textbf{Final global state:} The final values of all global variables when \texttt{main} finishes executing, or \textit{error} if there was a runtime error of any kind.
 \end{enumerate}
 \texttt{main} may return a value, but it is not part of $\text{OUTPUT}$. Programs that loop forever or run out of stack space have no triple. Our example has the triple
@@ -207,7 +208,7 @@ and package-management system.
 
 \subsection{Incorporating Existing Tools}
 The development of Telltale relied on two external libraries, both used only by
-the command-line interface (CLI). Clap parses command-line arguments and
+the CLI. Clap parses command-line arguments and
 commands, and Anyhow makes it easy to handle errors from the other components.
 Apart from these libraries, the language implementation was developed from
 scratch, including the parser.
@@ -238,13 +239,13 @@ constructs had to be translated into corresponding Rust constructs.
 \subsection{Challenges}
 The design of the common core representation was challenging in that any choice made for the AST, the variables, the references, and the functions would impact the difficulty of the parser, interpreter, compiler, and analyzer.
 
-Another challenge was dynamic typing, specifically how incompatible operations on Boolean and integer expressions should be treated, either at runtime or via static type checking. We chose to report a runtime error in the interpreter, which may not be ideal.
+Another challenge was dynamic typing, specifically how incompatible operations on boolean and integer expressions should be treated, either at runtime or via static type checking. We chose to report a runtime error in the interpreter, which may not be ideal.
 
-The main challenge remaining was the static analysis. We did not figure out what information to collect from the program to answer our two questions about mutations. We started on a control-flow graph (CFG), but it did not seem necessary for these questions. We also do not know how to identify a variable reliably. The function and variable name are not enough, because variables can be shadowed.
+The main challenge remaining was the static analysis. We did not figure out what information to collect from the program to answer our two questions about mutations. We started on a control-flow graph, but it did not seem necessary for these questions. We also do not know how to identify a variable reliably. The function and variable name are not enough, because variables can be shadowed.
 \section{Results}
 \label{sec:results}
 
-We saved the \texttt{increment} program from Section~1.2 in the
+As an example, we saved the \texttt{increment} program from Section~\ref{sec:language} in the
 file \texttt{inc.tt}. Running \texttt{tt run inc.tt} prints \texttt{11}. Running
 \texttt{tt compile inc.tt --stdout} prints Rust code (see Appendix~\ref{app:generated}).
 We compiled this code with \texttt{rustc}, and the resulting program also
@@ -264,23 +265,23 @@ reference parameters (see Appendix~\ref{app:purity}), so \texttt{tt run} accepts
 Section~\ref{sec:grammar}, which uses a global variable, \texttt{while},
 and \texttt{if}, also runs in the interpreter and prints \texttt{20}.
 
-However, there are still some other unfinished features. The static analyzer
+There are also some unfinished features. The static analyzer
 was started but not implemented. We did not implement compiler
 support for \texttt{if} and \texttt{while} statements. The compiler also does not
 support global variables, and it gives every variable the type
-\texttt{usize}, so programs with Boolean variables do not produce valid Rust.
+\texttt{usize}, so programs with boolean variables do not produce valid Rust.
 The interpreter also has a scoping problem: a function can change a local variable of its caller by
 name, and the purity checker does not catch this.
 
-In conclusion, we have achieved our minimum goals from
+In conclusion, we have achieved our minimum goal from
 Section~\ref{sec:goals}, with the limitations above. We have not reached our target goal of creating a static
-analysis tool, or our reach goal of structures and explicit I/O effects.
+analysis tool, or our reach goal of structs and explicit I/O effects.
 
 The project contains about 2,900 lines of Rust code. We worked on the core
 every week, for about 5 to 6 hours in total. The first working parser was written
 in the week of November 16, and the first working interpreter and compiler in
 the week of November 23. We returned to all three in the week of December 7,
-mainly to add Boolean expressions, and \texttt{if} and \texttt{while} in the
+mainly to add boolean expressions, and \texttt{if} and \texttt{while} in the
 parser and interpreter. The analyzer took about
 2 hours, the CLI 1 to 2 hours, the proposal 8 to 10 hours, and this report
 5 to 6 hours.
@@ -290,7 +291,7 @@ All group members attended and participated in weekly meetings.
 
 \medskip
 
-\noindent\emph{Rajiv Choudhury:} I wrote the Telltale to Rust compiler.
+\noindent\emph{Rajiv Choudhury:} I wrote the Telltale-to-Rust compiler.
 I wrote the \emph{Conclusion} section and diagram for the proposal and the \emph{Goals} and \emph{Feedback} sections of the final report.\\
 \emph{Jacob Hamzawi:} I wrote the core and started the static analysis tool.
 I also acted as team lead and assisted on all components as the core developed.
@@ -300,10 +301,10 @@ I wrote the \emph{Goals} and \emph{Related Work} sections for the proposal and t
 \emph{Gurpreet Singh:} I wrote the reference interpreter.
 I wrote the \emph{Implementation Plan} section for the proposal and the \emph{Syntax} and \emph{Semantics} sections of the final report.
 
-\paragraph{AI Statement} AI tools were used in consultation for architecture and idiomatic Rust as well as in figure generation, style alignment, and clarity improvements in the proposal and report.
+\paragraph{AI Statement.} AI tools were used in consultation for architecture and idiomatic Rust as well as in figure generation, style alignment, and clarity improvements in the proposal and report.
 In the final pass, AI was also used to edit the report, draft some added passages, and check and fix the code.
 Additionally, the name \emph{Telltale} was suggested by an LLM.
-The underlying code and design of Telltale was almost entirely handwritten, evidenced by the substantial number of \emph{TODO}s in the code still to be addressed.
+The underlying code and design of Telltale were almost entirely handwritten, as evidenced by the substantial number of \emph{TODO}s in the code still to be addressed.
 For a course project favoring \emph{learning} over \emph{output}, we found AI to be of limited use.
 Were the project designed with AI specifically in mind with increased scope, we may have approached things differently.
 Whether the project ought to be so designed is highly debatable.
@@ -321,13 +322,13 @@ We were given the opportunity to directly apply the principles learned through t
 Discussing the techniques and pitfalls of language design in lectures is one thing -- discovering them ourselves in a practical setting is another.
 
 Project scope, especially within an academic quarter, was our primary difficulty despite the relative simplicity of our topic.
-We opted to mostly forego AI assistance in development to enhance our learning.
+We opted to mostly forgo AI assistance in development to enhance our learning.
 Although we were unable to meet our target goal, we believe that was the right call.
 A large portion of project time was devoted to the project proposal, presentation, and final report.
 This is likely by design, since communication is perhaps the most important component of any research, but for a project whose schedule is already extremely compressed, relaxing initial proposal requirements and scheduling the project start date earlier may mitigate issues with scope.
 
 If we continue working on Telltale, we would first finish the analysis tool and move the check for undeclared mutations from the compiler into the shared purity checker.
-After that, we would like to add \texttt{impure \ttlbrace\ttrbrace} blocks, write many more test cases, and make Telltale more usable, for example with a VSCode extension.
+After that, we would like to add \texttt{impure \ttlbrace\ttrbrace} blocks, write many more test cases, and make Telltale more usable, for example with a VS Code extension.
 %%%%%%%%%%%%%%
 % References %
 %%%%%%%%%%%%%%
