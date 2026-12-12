@@ -277,12 +277,10 @@ impl TelltaleInterpreter {
     }
 
     fn resolve_slot<'a>(&'a self, name: &str, call_stack: &'a [Scope]) -> Option<&'a Slot> {
-        for scope in call_stack.iter().rev() {
-            if let Some(slot) = scope.get(name) {
-                return Some(slot);
-            }
-        }
-        self.globals.get(name)
+        call_stack
+            .last()
+            .and_then(|scope| scope.get(name))
+            .or_else(|| self.globals.get(name))
     }
 
     fn read_var(&self, name: &str, call_stack: &[Scope]) -> Result<Value, InterpretError> {
@@ -734,6 +732,52 @@ mod tests {
 
         let result = run_main(vec![declare_run(), Statement::While(condition(), block())]);
         assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn test_function_cannot_access_caller_variable() {
+        let mut functions = HashMap::new();
+        functions.insert(
+            "f".to_string(),
+            Function {
+                name: "f".to_string(),
+                impure_designation: None,
+                parameters: vec![],
+                body: Body {
+                    statements: vec![Statement::Assignment(Variable::new("x"), Expr::Int(2))],
+                },
+            },
+        );
+        functions.insert(
+            MAIN_FN_NAME.to_string(),
+            Function {
+                name: MAIN_FN_NAME.to_string(),
+                impure_designation: None,
+                parameters: vec![],
+                body: Body {
+                    statements: vec![
+                        Statement::Declaration(Variable::new("x"), Some(Expr::Int(1))),
+                        Statement::FunctionCall(FunctionCall {
+                            function_name: "f".to_string(),
+                            arguments: vec![],
+                        }),
+                        Statement::Return(Expr::Var(Variable::new("x"))),
+                    ],
+                },
+            },
+        );
+
+        let prog = Telltale {
+            functions,
+            globals: Vec::new(),
+        };
+
+        let mut interp = TelltaleInterpreter::new();
+        let result = interp.interpret_with_return(&prog);
+        assert_eq!(
+            result,
+            Err(InterpretError::UndefinedVariable("x".to_string()))
+        );
     }
 
     // TODO: many, many more unit tests needed lol
