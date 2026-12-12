@@ -330,12 +330,43 @@ have implemented the language and created a basis for future work on
 static analysis.
 
 \section{Contribution Statement}
-% TODO: Each member must verify their allocation
-\paragraph{Rajiv Choudhury.} Assigned compiler development, where I developed a compiler which takes a Telltale language and compiles to a rust program.
-%\paragraph{Jacob Hamzawi.} Assigned core definitions and Static Analysis Tool Development.
-\paragraph{Rishika Nigam.} Assigned parser development, where I developed the lexer and parser for Telltale language. The lexer first tokenizes the source code, and the parser constructs the Abstract Syntax Tree (AST) according to the language grammar.
-%\paragraph{Gurpreet Singh.} Assigned interpreter development.
+
+All group members attended and participated in weekly meetings.
+
+\medskip
+
+\noindent\emph{Rajiv Choudhury:} Wrote the Telltale to Rust compiler.
+I wrote the \emph{Conclusion} section and diagram for the proposal and the \emph{Goals} and \emph{Feedback} sections of the final report.\\
+\emph{Jacob Hamzawi:} Wrote the core and static analysis tool.
+I also acted as team lead and assisted on all components as the core developed.
+I wrote the outline, several sections, and final edit of the proposal and final report.\\
+\emph{Rishika Nigam:} Wrote the lexer and parser.
+I wrote the \emph{Goals} and \emph{Related Work} sections for the proposal and the \emph{Implementation} and \emph{Results} sections of the final report.\\
+\emph{Gurpreet Singh:} Wrote the reference interpreter.
+I wrote the \emph{Implementation Plan} section for the proposal and the \emph{Syntax} and \emph{Semantics} sections of the final report.
+
+\paragraph{AI Statement} AI tools were used in consultation for architecuture and idiomatic Rust as well as in figure generation, style alignment, and clarity improvements in the proposal and report.
+Additionally, the name \emph{Telltale} was suggested by an LLM.
+The underlying code and design of Telltale was almost entirely handwritten, evidenced by the substantial number of \emph{TODO}'s in the code still to be addressed.
+For a course project favoring \emph{learning} over \emph{output}, we found AI to be of limited use.
+Were the project designed with AI specifically in mind with increased scope, we may have approached things differently.
+Whether the project ought to be so designed is highly debatable.
+
 \section{Conclusions}
+
+We believe our project was a success, measured both in how much we learned and its overall functionality.
+If we were to attempt this again, we would plan for fewer components, selecting only those directly related to our underlying goal.
+For example, while developing the compiler was interesting and instructive, our time would have likely been better spent working on the static analysis tool to exercise the additional information from Telltale's bespoke impurity syntax.
+
+The project format is very effective for ECS 240.
+We were given the opportunity to directly apply the principles learned through the course to something tangible.
+Discussing the techniques and pitfalls of language design in lectures is one thing -- discovering them ourselves in a practical setting is another.
+
+Project scope, especially within an academic quarter, was our primary difficulty despite the relative simplicity of our topic.
+We opted to mostly forego AI assistance in development to enhance our learning.
+Although we were unable to meet our target goal, we believe that was the right call.
+A large portion of project time was devoted to the project proposal, presentation, and final report.
+This is likely by design -- communication is perhaps the most important component of any research --, but for a project whose schedule is already extremely compressed, relaxing initial proposal requirements and scheduling the project start date earlier may mitigate issues with scope.
 
 %%%%%%%%%%%%%%
 % References %
