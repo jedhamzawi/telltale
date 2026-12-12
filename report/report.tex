@@ -278,7 +278,7 @@ In conclusion, we have achieved our minimum goal from
 Section~\ref{sec:goals}, with the limitations above. We have not reached our target goal of creating a static
 analysis tool, or our reach goal of structs and explicit I/O effects.
 
-The project contains about 2,900 lines of Rust code, including about 1,000 lines of tests.
+The project contains about 2,900 lines of Rust code according to Tokei~\cite{tokei}, including about 1,000 lines of tests.
 We spent about 5 to 6 hours in total on the core. The first working parser was written
 in the week of November 16, and the first working interpreter and compiler in
 the week of November 23. We returned to all three in the week of December 7,
@@ -311,7 +311,7 @@ Whether the project ought to be so designed is highly debatable.
 
 \section{Conclusions}
 
-We believe our project was a success, measured both in how much we learned and its overall functionality.
+We enjoyed this project and believe it was a success, measured both in how much we learned and its overall functionality.
 If we were to attempt this again, we would plan for fewer components, selecting only those directly related to our underlying goal.
 For example, while developing the compiler was interesting and instructive, our time would have likely been better spent working on the static analysis tool to exercise the additional information from Telltale's bespoke impurity syntax.
 
@@ -327,7 +327,7 @@ Although we were unable to meet our target goal, we believe that was the right c
 A large portion of project time was devoted to the project proposal, presentation, and final report.
 This is likely by design, since communication is perhaps the most important component of any research, but for a project whose schedule is already extremely compressed, relaxing initial proposal requirements and scheduling the project start date earlier may mitigate issues with scope.
 
-If we continued working on Telltale, we would first finish the analysis tool and move the check for undeclared mutations from the compiler into the shared purity checker.
+If we continued working on Telltale, we would first finish the analysis tool.
 After that, we would like to add \texttt{impure \ttlbrace\ttrbrace} blocks, write many more test cases, and make Telltale more usable, for example with a VS Code extension.
 %%%%%%%%%%%%%%
 % References %
