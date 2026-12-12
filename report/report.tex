@@ -57,33 +57,24 @@ fn main() {
     print(x);
 }
 \end{lstlisting}
-The expected printed result is 11. Main owns its local variable, so the mutation does not escape main through that variable. Printing is observable I/O, but the current language does not track I/O in its effect declarations.
 
 \subsection{Proposed Tool}
-We developed a shared parser and Abstract Syntax Tree (AST), an interpreter, a Rust source generator and a CLI. A shared declaration checker runs before both interpretation and compilation. The command \texttt{tt compile prog.tt -o prog.rs} converts a Telltale program to Rust, while \texttt{tt run prog.tt} interprets it directly.
+We developed a shared parser and Abstract Syntax Tree (AST), an interpreter, a Rust source generator and a CLI. The command \texttt{tt compile prog.tt -o prog.rs} converts a Telltale program to Rust, while \texttt{tt run prog.tt} interprets it directly.
 
 \subsection{Scope and Related Work}
 \label{sec:related}
 Tracking side effects is not a new problem: Haskell separates effects from pure code with the monad~\cite{peyton_jones_imperative_1993}, and functional languages discourage them by design~\cite{hughes_why_1989}.
 Effect systems originated with Lucassen and Gifford~\cite{lucassen_polymorphic_1988} and Talpin and Jouvelot~\cite{talpin_type_1994}; Deterministic Parallel Java declares region and field paths in method signatures, close to our declarations~\cite{bocchino_type_2009}.
 Other tools infer effects in existing Java~\cite{cousot_purity_2005} and Rust~\cite{zoghbi_auditing_2026} code.
-Our contribution was a small, formally specified imperative language with built-in side effect checks, and an assessment of that design.
+Our contribution was a small, formally specified imperative language with built-in side effect checks.
 
 \subsection{Response to feedback}
 
-Here are some answers to the feedback we received.
+Here are some answers to the feedback (Q2 and Q3 are in Appendix~\ref{app:feedback}).
 
-\paragraph{Q1: Should a function calling an impure function also be declared impure? How can we prevent an impurity explosion?}
+\paragraph{Q1: Should a function calling an impure function also be declared impure?}
 
-A function calling an impure function would only be declared impure if the side effects are observable outside its own scope. Otherwise, requiring every caller to be impure would lead to an \textbf{impurity explosion}. The compiler partially implements this approach by tracking reference parameters and checking whether mutations performed by called functions require corresponding impurity declarations.
-
-\paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
-
-The current implementation partially achieves this through an AST-based purity checker, shared by the interpreter and the compiler, that validates the impurity declarations already in the program. Only the compiler detects undeclared mutations of reference parameters and suggests appropriate \texttt{impure} declarations. We started a dedicated static analyzer, but control-flow graph construction and impurity inference remain future work.
-
-\paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
-
-Telltale could introduce explicit effect categories, such as \texttt{io} (which early Rust had; see Appendix~\ref{app:rust}), alongside variable-specific impurity declarations to represent side effects such as printing, file I/O, and network communication. However, this extension remains future work.
+A function calling an impure function would only be declared impure if the side effects are observable outside its own scope. Otherwise, requiring every caller to be impure would lead to an \textbf{impurity explosion}.
 
 \paragraph{Suggestion: Allow \texttt{impure \ttlbrace\ttrbrace} blocks inside otherwise ``pure'' functions.}
 
@@ -92,57 +83,51 @@ We received a suggestion to model impure usage inside an otherwise ``pure'' func
 \section{Goals}
 \label{sec:goals}
 
-\paragraph{Minimum goal.} Our original minimum goal was to develop a parser, interpreter, and working compiler to Rust for the core Telltale language, where the compiler must error when a function modifies outside state without declaring it as \texttt{impure}. We achieved this goal by implementing all three components on top of a shared AST, along with a command-line interface that allows users to interpret Telltale programs or compile them into Rust source code. We also implemented a static purity declaration checker that validates impurity annotations, together with compiler-level checks for undeclared mutations of reference parameters. We wrote the purity checker before the interpreter and compiler, so that declarations would actually be enforced. The compiler still has gaps: it does not support global variables, \texttt{if}, or \texttt{while} (see Section~\ref{sec:results}).
+\paragraph{Minimum goal.} Our original minimum goal was to develop a parser, interpreter, and working compiler to Rust for the core Telltale language, where the compiler must error when a function modifies outside state without declaring it as \texttt{impure}. We achieved this goal by implementing all three components on top of a shared AST. We wrote the purity checker before the interpreter and compiler, so that declarations would actually be enforced. The compiler still has gaps (see Section~\ref{sec:results}).
 
-\paragraph{Target goal.} Our original target goal was to add structs with field-level declarations (e.g.\ \texttt{impure(x.value)}; see Appendix~\ref{app:structs}) and file I/O. During the project, we swapped our target and reach goals, because an analysis tool would make better use of the purity declarations. The revised target goal was to develop a static analysis tool that would allow programmers to reason about variable mutations and function side effects without executing the program. The analyzer was intended to identify which functions may mutate a given variable and which variables may be affected by a particular function.
+\paragraph{Target goal.} Our original target goal was to add structs with field-level declarations (e.g.\ \texttt{impure(x.value)}; see Appendix~\ref{app:structs}) and file I/O. During the project, we swapped our target and reach goals, because an analysis tool would make better use of the purity declarations. The revised target goal was to develop a static analysis tool. The analyzer was intended to identify which functions may mutate a given variable and which variables may be affected by a particular function.
 
 We did not meet this goal. When we started on the analyzer, we realized that analysis would be uninteresting without boolean expressions, \texttt{if}, and \texttt{while}, since every function would just run from top to bottom. We decided to add those to the language first, and then only had time to start the analyzer.
 
-\paragraph{Reach goal.} Our original reach goal was the static analysis tool. After the swap, our reach goal was to extend Telltale with support for structures and explicit I/O effects. Support for structures would allow programmers to declare impurity at the field level rather than treating an entire structure as mutable. Explicit I/O effects would extend the purity model to represent side effects that are not directly associated with variable mutations. We did not meet this goal either, and did not start on it, as we focused on the language and the static analyzer first.
+\paragraph{Reach goal.} Our original reach goal was the static analysis tool. After the swap, our reach goal was to extend Telltale with support for structures and explicit I/O effects. We did not meet this goal either.
 \section{Syntax and Semantics}
 \subsection{Grammar}
-The start symbol is \nt{program}; lexical rules, operator precedence, and dynamic typing constraints are detailed below. Let $k, m, j \ge 0$, chosen separately for each list (so \texttt{impure()} is allowed).
+\label{sec:grammar}
+The start symbol is \nt{program}; lexical rules and operator precedence are in Appendix~\ref{app:lexical}. Let $k, m, j \ge 0$, chosen separately for each list.
 
 \begin{align*}
   \nt{program} &::= \epsilon \mid \nt{decl}\ \nt{program} \\
   \nt{decl} &::= \texttt{var}\ \nt{var} \texttt{ = } \nt{expr}\texttt{;} \\
     &\mid \texttt{fn}\ \nt{effects}\ \nt{func}\texttt{(}\nt{params}\texttt{)}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
   \nt{effects} &::= \epsilon
-     \mid \texttt{impure(}\nt{var}_1\texttt{,} \dots\texttt{,} \nt{var}_m\texttt{)} \\
+     \mid \texttt{impure(}\nt{var}_1\texttt{,} \dots\texttt{,} \nt{var}_m\texttt{)} \displaybreak[0] \\
   \nt{params} &::= \epsilon \mid \nt{param}_1\texttt{,} \dots\texttt{,} \nt{param}_k
-    \qquad \nt{param} ::= \nt{var} \mid \texttt{\&}\nt{var} \\
-  \nt{stmts} &::= \nt{stmt}_1 \dots \nt{stmt}_j \\
+    \qquad \nt{param} ::= \nt{var} \mid \texttt{\&}\nt{var} \displaybreak[0] \\
+  \nt{stmts} &::= \nt{stmt}_1 \dots \nt{stmt}_j
+    \qquad \nt{call} ::= \nt{func}\texttt{(}\nt{args}\texttt{)} \\
   \nt{stmt} &::= \texttt{var}\ \nt{var}\texttt{;}
      \mid \texttt{var}\ \nt{var} \texttt{ = } \nt{expr}\texttt{;}
      \mid \nt{var} \texttt{ = } \nt{expr}\texttt{;} \\
     &\mid \texttt{return}\ \nt{expr}\texttt{;}
-     \mid \nt{call}\texttt{;} \\
-    &\mid \texttt{while}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace
-     \mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
-    &\mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace\ \texttt{else}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
-  \nt{call} &::= \nt{func}\texttt{(}\nt{args}\texttt{)} \\
+     \mid \nt{call}\texttt{;}
+     \mid \texttt{while}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
+    &\mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace
+     \mid \texttt{if}\ \nt{expr}\ \ttlbrace\ \nt{stmts}\ \ttrbrace\ \texttt{else}\ \ttlbrace\ \nt{stmts}\ \ttrbrace \\
   \nt{args} &::= \epsilon \mid \nt{arg}_1\texttt{,} \dots\texttt{,} \nt{arg}_k
     \qquad \nt{arg} ::= \nt{expr} \mid \texttt{\&}\nt{var} \\
-  \nt{expr} &::= \nt{int} \mid \nt{bool} \mid \nt{var}
+  \nt{expr} &::= \nt{int} \mid \texttt{true} \mid \texttt{false} \mid \nt{var}
      \mid \texttt{(}\nt{expr}\texttt{)} \\
     &\mid \nt{unop}\ \nt{expr} \mid \nt{expr}\ \nt{binop}\ \nt{expr} \\
-  \nt{bool} &::= \texttt{true} \mid \texttt{false}
-    \qquad \nt{unop} ::= \texttt{!} \\
-  \nt{binop} &::= \texttt{+} \mid \texttt{-} \mid \texttt{*} \mid \texttt{/}
+  \nt{unop} &::= \texttt{!}
+    \qquad \nt{binop} ::= \texttt{+} \mid \texttt{-} \mid \texttt{*} \mid \texttt{/}
      \mid \texttt{<} \mid \texttt{==}
 \end{align*}
-
-\paragraph{Lexical Rules:}
-Identifiers (\nt{var} and \nt{func}) begin with an ASCII letter or underscore followed by zero or more ASCII letters, digits, or underscores, excluding the reserved keywords \texttt{fn}, \texttt{var}, \texttt{return}, \texttt{impure}, \texttt{if}, \texttt{else}, \texttt{while}, \texttt{true}, and \texttt{false}. Integer literals (\nt{int}) are unsigned decimal numbers that fit in the host's Rust \texttt{usize} (\texttt{Integer = usize}); leading zeros are accepted. Whitespace and single-line comments beginning with \texttt{//} are ignored.
-
-\paragraph{Precedence and Associativity:}
-Parentheses \texttt{(...)} and unary logical negation \texttt{!} bind tightest, followed by multiplication \texttt{*} and integer division \texttt{/}, then addition \texttt{+} and subtraction \texttt{-}, and finally relational less-than \texttt{<} and equality \texttt{==}. All binary operators associate to the left.
 
 \paragraph{Typing:}
 Telltale is dynamically typed: expressions evaluate at runtime to either an unsigned integer (\texttt{usize}) or a boolean (\texttt{bool}). Every valid program must define unique function names and include a parameterless \texttt{main} function as its sole entry point; the parser rejects any other program.
 
 \paragraph{Example Program:}
-This program adds up the even numbers below 10 and prints 20.
+This program adds up the even numbers below 10.
 \begin{lstlisting}
 var total = 0;
 fn impure(total) sum_evens(n) {
@@ -168,17 +153,17 @@ We define the dynamic semantics of Telltale through our reference interpreter $I
 \end{align*}
 
 \paragraph{Purity Check:}
-Before running $P$, the interpreter checks all \texttt{impure(...)} annotations in it. Each listed name must be a reference parameter or a global variable, must not be a value parameter or a repeat, and must be assigned or passed by reference somewhere in the body (see Appendix~\ref{app:purity}). Programs that fail the purity check are not semantically valid and do not belong to $S$. The check does not look for mutations missing from an annotation, so the interpreter still runs programs with undeclared mutations. Our compiler does reject them for reference parameters.
+Before running $P$, the interpreter checks all \texttt{impure(...)} annotations in it. Each listed name must be a reference parameter or a global variable, must not be a value parameter or a repeat, and must be assigned or passed by reference somewhere in the body (see Appendix~\ref{app:purity}). Programs that fail the purity check are not semantically valid and do not belong to $S$. The check does not look for mutations missing from an annotation, so the interpreter still runs programs with undeclared mutations.
 
 \paragraph{Inputs and Outputs:}
-Telltale programs do not take command-line arguments, standard input, or file input, and all global variables must be initialized directly in the source code (\texttt{var x = \nt{expr};}). Therefore, $\text{INPUT}$ is the starting state of the global variables as written in $P$, which may be empty. Global variables are evaluated and stored in declaration order before \texttt{main} is called, and a repeated declaration replaces the earlier one. If an initializer fails, $\text{INPUT}$ holds only the globals stored before it and \texttt{main} is not called.
+$\text{INPUT}$ is the starting state of the global variables as written in $P$, which may be empty. Global variables are evaluated and stored in declaration order before \texttt{main} is called. Edge cases are in Appendix~\ref{app:edge}.
 
 When a valid program runs starting from the parameterless \texttt{main} function, $\text{OUTPUT}$ contains two components:
 \begin{enumerate}[nosep]
-  \item \textbf{Standard output:} Everything printed by calls to the built-in \texttt{print} function, including before a runtime error. We added \texttt{print} during development for debugging and chose to keep it in the language as an allowed I/O operation that does not require an \texttt{impure} annotation, so it is now part of the semantics.
+  \item \textbf{Standard output:} Everything printed by calls to the built-in \texttt{print} function, including before a runtime error. We added \texttt{print} during development for debugging and chose to keep it in the language as an allowed I/O operation that does not require an \texttt{impure} annotation.
   \item \textbf{Final global state:} The final values of all global variables when \texttt{main} finishes executing, or \textit{error} if there was a runtime error of any kind.
 \end{enumerate}
-\texttt{main} may return a value, but \texttt{tt run} discards it and it is not part of $\text{OUTPUT}$. Programs that loop forever or run out of stack space have no triple. Our example has the triple
+\texttt{main} may return a value, but it is not part of $\text{OUTPUT}$. Programs that loop forever or run out of stack space have no triple. Our example has the triple
 $(\{\texttt{total} \mapsto 0\}, P, (\texttt{"20\char`\\n"}, \{\texttt{total} \mapsto 20\}))$.
 
 \paragraph{Runtime State and Scoping:}
@@ -204,23 +189,21 @@ Every other case is a runtime error, as is any expression whose operand fails.
 \paragraph{Statements:}
 Statements run in order, and a runtime error ends the run.
 \begin{itemize}[nosep]
-  \item \texttt{var x = $e$;} evaluates $e$ and stores it in a new cell for \texttt{x} in the current frame, replacing any \texttt{x} already there (even a parameter). \texttt{var x;} does the same with \texttt{None}.
+  \item \texttt{var x = $e$;} evaluates $e$ and stores it in a new cell for \texttt{x} in the current frame, replacing any \texttt{x} already there. \texttt{var x;} does the same with \texttt{None}.
   \item \texttt{x = $e$;} evaluates $e$ and writes it to the existing cell of \texttt{x}.
   \item \texttt{if $e$ \ttlbrace$A$\ttrbrace\ else \ttlbrace$B$\ttrbrace} runs $A$ if $e$ is true and $B$ if it is false; a missing \texttt{else} means $B$ is empty. \texttt{while $e$ \ttlbrace$A$\ttrbrace} evaluates $e$ before each iteration and runs $A$ until $e$ is false. A non-boolean $e$ is a runtime error.
   \item \texttt{return $e$;} evaluates $e$ and immediately exits the current function, even inside an \texttt{if} or \texttt{while}. The value is discarded, since calls are statements.
-  \item \texttt{print($a_1$,$\dots$,$a_k$);} evaluates and prints the arguments one at a time from left to right, then prints a newline. A single space is printed before evaluating each argument after the first. Integers are printed in decimal and booleans as \texttt{true} or \texttt{false}; \texttt{\&x} prints like \texttt{x}. This is always the built-in, even if $P$ defines a \texttt{print}.
+  \item \texttt{print($a_1$,$\dots$,$a_k$);} evaluates and prints the arguments one at a time from left to right, then prints a newline. A single space is printed before evaluating each argument after the first.
   \item \texttt{f($a_1$,$\dots$,$a_k$);} calls any other function. It is a runtime error if \texttt{f} is undefined or does not have exactly $k$ parameters. Arguments are evaluated from left to right before the new frame is added.
 \end{itemize}
 
-Function calls pass value arguments by copying the evaluated expression into a new local cell in the callee's frame. Reference arguments (\texttt{\&x}) alias the caller's existing cell directly into the callee's frame, allowing mutations inside the callee to update the caller's variable. Passing \texttt{\&x} to a value parameter or an expression to a reference parameter is a runtime error. If parameter names repeat, the last one is used. Recursion is allowed, and the frame is removed when the function exits.
+Function calls pass value arguments by copying the evaluated expression into a new local cell in the callee's frame. Reference arguments (\texttt{\&x}) alias the caller's existing cell directly into the callee's frame. Passing \texttt{\&x} to a value parameter or an expression to a reference parameter is a runtime error. Recursion is allowed, and the frame is removed when the function exits.
 
 \section{Implementation}
 
 \subsection{Tool and Language Selection}
 The implementation of Telltale was written in Rust, with Cargo used as the build
-and package-management system. Rust was chosen for its strong type system,
-memory-safety guarantees, and abstractions that support the implementation of
-programming-language tools.
+and package-management system.
 
 \subsection{Incorporating Existing Tools}
 The development of Telltale relied on two external libraries, both used only by
@@ -232,40 +215,25 @@ scratch, including the parser.
 \subsection{Architecture of the Code}
 The project is organized as a Cargo workspace containing six crates: the core,
 parser, interpreter, compiler, CLI, and analyzer. The architecture is shown in
-Figure~\ref{fig:telltale-architecture}, where an arrow between two crates means
+Figure~\ref{fig:telltale-architecture} (Appendix~\ref{app:figure}), where an arrow between two crates means
 that the first depends on the second. The CLI parses the source file into an AST
 and passes it to the interpreter or the compiler.
 
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.55\linewidth]{architecture.png}
-    \caption{High-level architecture of the Telltale project.}
-    \label{fig:telltale-architecture}
-\end{figure}
-
 The core, parser, interpreter, and CLI are implemented, and the compiler works
-for only part of the language. The analyzer was intended to identify which
-functions mutate a particular variable and which variables may be mutated by a
-given function. It was not completed: it only contains initial data structures,
+for only part of the language. The analyzer was not completed: it only contains initial data structures,
 and the CLI does not use it.
 
 \subsection{Development}
 The CLI was the easiest component to implement, and the core, parser,
 interpreter, and compiler were the most substantial. The \texttt{telltale-core}
-crate defines the AST and contains the purity checker, which validates
-\texttt{impure} designations before a program is interpreted or compiled. The
+crate defines the AST and contains the purity checker. The
 parser performs tokenization and parses global variables, function definitions,
-statements, and expressions. Expression parsing uses precedence climbing to
-enforce operator precedence. The interpreter directly executes the shared AST
+statements, and expressions. The interpreter directly executes the shared AST
 and supports the whole language.
 
 The compiler translates Telltale programs into Rust source code. This was
 more challenging than the interpreter because Telltale
-constructs had to be translated into corresponding Rust constructs. It also
-rejects a function that mutates a reference parameter without declaring it
-\texttt{impure}. It does not support global variables, \texttt{if}, or
-\texttt{while}, and it gives every variable the type \texttt{usize}, so
-Boolean variables do not produce valid Rust.
+constructs had to be translated into corresponding Rust constructs.
 
 \subsection{Challenges}
 The design of the common core representation was challenging in that any choice made for the AST, the variables, the references, and the functions would impact the difficulty of the parser, interpreter, compiler, and analyzer.
@@ -276,29 +244,9 @@ The main challenge remaining was the static analysis. We did not figure out what
 \section{Results}
 \label{sec:results}
 
-Telltale's final implementation includes a parser, interpreter, compiler,
-purity checker, and command-line interface (CLI). The CLI is named
-\texttt{tt} and allows users to execute Telltale programs using the
-interpreter or to compile them into Rust source code.
-
-For example, we saved the \texttt{increment} program from Section~1.2 in the
-file \texttt{inc.tt}. Running \texttt{tt run inc.tt} prints \texttt{11}. If we
-run \texttt{tt compile inc.tt --stdout}, it prints this Rust code:
-
-\begin{lstlisting}
-#![allow(unused)]
-
-fn main() {
-    let mut x: usize = 10;
-    increment(&mut x);
-    println!("{}", x);
-}
-
-fn increment(mut x: &mut usize) {
-    *x = (*x + 1);
-}
-\end{lstlisting}
-
+We saved the \texttt{increment} program from Section~1.2 in the
+file \texttt{inc.tt}. Running \texttt{tt run inc.tt} prints \texttt{11}. Running
+\texttt{tt compile inc.tt --stdout} prints Rust code (see Appendix~\ref{app:generated}).
 We compiled this code with \texttt{rustc}, and the resulting program also
 prints \texttt{11}. If we remove \texttt{impure(x)} from \texttt{increment},
 \texttt{tt compile} gives an error instead of Rust code (we added the line breaks):
@@ -310,45 +258,23 @@ mutation of 'x' in 'increment'; add impure(x)
 
 This is the main result of our project: the first line of a function shows
 which of the caller's variables it may change, and the compiler rejects the
-function if that information is missing. The program in
-Section~\ref{sec:semantics}, which uses a global variable, \texttt{while},
+function if that information is missing. Only the compiler does this, and only for
+reference parameters (see Appendix~\ref{app:purity}), so \texttt{tt run} accepts the program without
+\texttt{impure(x)} and prints \texttt{11}. The program in
+Section~\ref{sec:grammar}, which uses a global variable, \texttt{while},
 and \texttt{if}, also runs in the interpreter and prints \texttt{20}.
-
-One of the most important features we implemented is the purity checker.
-It runs before both interpretation and compilation, and checks that every
-variable in an \texttt{impure} declaration is a reference parameter or a
-global variable that the function modifies or passes by reference
-(see Appendix~\ref{app:purity}).
-It does not look for modifications that are missing from the declaration.
-Only the compiler does this, and only for reference parameters, so
-\texttt{tt run} accepts the program without \texttt{impure(x)} and prints
-\texttt{11}.
 
 However, there are still some other unfinished features. The static analyzer
 was started but not implemented. We did not implement compiler
-support for \texttt{if} and \texttt{while} statements since these
-features were added later during development. The compiler also does not
+support for \texttt{if} and \texttt{while} statements. The compiler also does not
 support global variables, and it gives every variable the type
 \texttt{usize}, so programs with Boolean variables do not produce valid Rust.
-That is why the interpreter supports more language features than the compiler.
-The interpreter also has a scoping problem: it looks up variables through the
-whole call stack, so a function can change a local variable of its caller by
-name, without a reference, and the purity checker does not catch this.
+The interpreter also has a scoping problem: a function can change a local variable of its caller by
+name, and the purity checker does not catch this.
 
 In conclusion, we have achieved our minimum goals from
 Section~\ref{sec:goals}, with the limitations above. We have not reached our target goal of creating a static
 analysis tool, or our reach goal of structures and explicit I/O effects.
-During development, we decided to concentrate more on
-extending the language and implementing its basic components before
-going further with the analyzer.
-
-One of the key design decisions was how impurity should behave when a
-function calls other impure functions. We decided that calling an
-impure function does not by itself make the calling function impure. Instead,
-a function is impure when it modifies state outside of its scope, which
-includes passing its own reference parameter to a function that modifies it.
-This approach prevents the need to propagate impurity declarations
-through the whole call hierarchy.
 
 The project contains about 2,900 lines of Rust code. We worked on the core
 every week, for about 5 to 6 hours in total. The first working parser was written
@@ -357,9 +283,7 @@ the week of November 23. We returned to all three in the week of December 7,
 mainly to add Boolean expressions, and \texttt{if} and \texttt{while} in the
 parser and interpreter. The analyzer took about
 2 hours, the CLI 1 to 2 hours, the proposal 8 to 10 hours, and this report
-5 to 6 hours. In general, we are satisfied with the progress since we
-have implemented the language and created a basis for future work on
-static analysis.
+5 to 6 hours.
 \section{Contribution Statement}
 
 All group members attended and participated in weekly meetings.
@@ -456,5 +380,65 @@ fn impure(x.value, y.value) set_values(&x, &y) {
     y.value = 1;
 }
 \end{lstlisting}
+
+\section{Generated Rust Code}
+\label{app:generated}
+
+This is the output of \texttt{tt compile inc.tt --stdout}:
+
+\begin{lstlisting}
+#![allow(unused)]
+
+fn main() {
+    let mut x: usize = 10;
+    increment(&mut x);
+    println!("{}", x);
+}
+
+fn increment(mut x: &mut usize) {
+    *x = (*x + 1);
+}
+\end{lstlisting}
+
+\section{Lexical Rules and Operator Precedence}
+\label{app:lexical}
+
+\paragraph{Lexical Rules:}
+Identifiers (\nt{var} and \nt{func}) begin with an ASCII letter or underscore followed by zero or more ASCII letters, digits, or underscores, excluding the reserved keywords \texttt{fn}, \texttt{var}, \texttt{return}, \texttt{impure}, \texttt{if}, \texttt{else}, \texttt{while}, \texttt{true}, and \texttt{false}. Integer literals (\nt{int}) are unsigned decimal numbers that fit in the host's Rust \texttt{usize} (\texttt{Integer = usize}); leading zeros are accepted. Whitespace and single-line comments beginning with \texttt{//} are ignored.
+
+\paragraph{Precedence and Associativity:}
+Parentheses \texttt{(...)} and unary logical negation \texttt{!} bind tightest, followed by multiplication \texttt{*} and integer division \texttt{/}, then addition \texttt{+} and subtraction \texttt{-}, and finally relational less-than \texttt{<} and equality \texttt{==}. All binary operators associate to the left.
+
+\section{Edge Cases in the Semantics}
+\label{app:edge}
+
+These rules are part of the definition in Section~\ref{sec:semantics}.
+\begin{itemize}
+  \item A repeated declaration of a global variable replaces the earlier one. If an initializer fails, $\text{INPUT}$ holds only the globals stored before it and \texttt{main} is not called.
+  \item \texttt{var x} in the body also replaces a parameter named \texttt{x}.
+  \item If parameter names repeat, the last one is used.
+  \item \texttt{print} prints integers in decimal and booleans as \texttt{true} or \texttt{false}; \texttt{\&x} prints like \texttt{x}. This is always the built-in, even if $P$ defines a \texttt{print}.
+\end{itemize}
+
+\section{Architecture Diagram}
+\label{app:figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.55\linewidth]{architecture.png}
+    \caption{High-level architecture of the Telltale project.}
+    \label{fig:telltale-architecture}
+\end{figure}
+
+\section{More Responses to Feedback}
+\label{app:feedback}
+
+\paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
+
+The current implementation partially achieves this through an AST-based purity checker, shared by the interpreter and the compiler, that validates the impurity declarations already in the program. Only the compiler detects undeclared mutations of reference parameters and suggests appropriate \texttt{impure} declarations. We started a dedicated static analyzer, but control-flow graph construction and impurity inference remain future work.
+
+\paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
+
+Telltale could introduce explicit effect categories, such as \texttt{io} (which early Rust had; see Appendix~\ref{app:rust}), alongside variable-specific impurity declarations to represent side effects such as printing, file I/O, and network communication. However, this extension remains future work.
 
 \end{document}
