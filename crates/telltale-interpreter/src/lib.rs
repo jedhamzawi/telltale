@@ -93,7 +93,7 @@ impl Value {
         Ok(Self::Int(lhs.wrapping_mul(rhs)))
     }
 
-    /// Perform a wrapping mul operation on `self` and the `other` value,
+    /// Perform an integer division operation on `self` and the `other` value,
     /// returning an error if either of the values is not an integer or
     /// if `other` is 0
     fn div(self, other: Self) -> Result<Self, InterpretError> {
@@ -101,7 +101,7 @@ impl Value {
         if rhs == 0 {
             return Err(InterpretError::DivisionByZero);
         }
-        Ok(Self::Int(lhs.wrapping_mul(rhs)))
+        Ok(Self::Int(lhs / rhs))
     }
 
     /// Perform a less than operation on `self` and the `other` value,
@@ -672,6 +672,17 @@ mod tests {
         let mut interp = TelltaleInterpreter::new();
         let result = interp.interpret_with_return(&prog).unwrap();
         assert_eq!(result, Some(Value::Int(10)));
+    }
+
+    #[test]
+    fn test_div_is_integer_division() {
+        assert_eq!(Value::Int(10).div(Value::Int(2)), Ok(Value::Int(5)));
+        // the remainder is dropped
+        assert_eq!(Value::Int(7).div(Value::Int(2)), Ok(Value::Int(3)));
+        assert_eq!(
+            Value::Int(7).div(Value::Int(0)),
+            Err(InterpretError::DivisionByZero)
+        );
     }
 
     // TODO: many, many more unit tests needed lol
