@@ -1,6 +1,6 @@
 [package]
 name = "telltale-interpreter"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "The interpreter for the Telltale toy programming language, a project for ECS240 at UC Davis"
 authors.workspace = true
