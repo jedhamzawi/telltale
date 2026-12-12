@@ -115,7 +115,8 @@ impl GlobalAssignment {
 
 impl Statement {
     /// Returns `true` if the statement assigns the given variable
-    /// or passes it to another function that may mutate it
+    /// or passes it to another function that may mutate it, including
+    /// anywhere inside the blocks of an if or while statement
     fn assigns_or_passes(&self, v: &Variable) -> bool {
         match &self {
             Statement::Assignment(variable, _) => variable == v,
@@ -123,7 +124,14 @@ impl Statement {
                 .arguments
                 .iter()
                 .any(|arg| matches!(arg, Argument::Reference(arg_v) if v == arg_v)),
-            _ => false,
+            Statement::If(_, statements_if_true, statements_if_false) => statements_if_true
+                .iter()
+                .chain(statements_if_false)
+                .any(|statement| statement.assigns_or_passes(v)),
+            Statement::While(_, statements) => statements
+                .iter()
+                .any(|statement| statement.assigns_or_passes(v)),
+            Statement::Declaration(_, _) | Statement::Return(_) => false,
         }
     }
 }
@@ -381,6 +389,66 @@ mod tests {
                     }
                 )),
             "output unmodified variable error when it shouldn't have"
+        );
+    }
+
+    #[test]
+    fn modified_var_in_block() {
+        let function_name = "modified_var_in_block";
+        let check = |statement| {
+            Function {
+                name: function_name.to_string(),
+                impure_designation: Some(ImpureDesignation {
+                    variables: vec![Variable::new("x")],
+                }),
+                parameters: vec![Parameter::Reference(Variable::new("x"))],
+                body: Body {
+                    statements: vec![statement],
+                },
+            }
+            .check_purity(&[])
+        };
+        let assign = |name: &str| Statement::Assignment(Variable::new(name), Expr::Int(10));
+        let condition = Expr::Bool(true);
+
+        // either branch of an if
+        assert_eq!(
+            check(Statement::If(condition.clone(), vec![assign("x")], vec![])),
+            Ok(())
+        );
+        assert_eq!(
+            check(Statement::If(condition.clone(), vec![], vec![assign("x")])),
+            Ok(())
+        );
+        // the body of a while, including nested blocks
+        assert_eq!(
+            check(Statement::While(condition.clone(), vec![assign("x")])),
+            Ok(())
+        );
+        assert_eq!(
+            check(Statement::While(
+                condition.clone(),
+                vec![Statement::If(condition.clone(), vec![], vec![assign("x")])]
+            )),
+            Ok(())
+        );
+
+        // blocks that only modify something else are still rejected
+        let unmodified = Err(PurityError::UnmodifiedVariable {
+            function_name: function_name.to_string(),
+            variable: Variable::new("x"),
+        });
+        assert_eq!(
+            check(Statement::If(
+                condition.clone(),
+                vec![assign("y")],
+                vec![assign("y")]
+            )),
+            unmodified
+        );
+        assert_eq!(
+            check(Statement::While(condition, vec![assign("y")])),
+            unmodified
         );
     }
 }
