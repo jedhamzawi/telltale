@@ -157,7 +157,7 @@ We define the dynamic semantics of Telltale through our reference interpreter $I
 Before running $P$, the interpreter checks all \texttt{impure(...)} declarations in it. Each listed name must be a reference parameter or a global variable, must not be a value parameter or a repeat, and must be assigned or passed by reference somewhere in the body (see Appendix~\ref{app:purity}). Programs that fail the purity check are not semantically valid and do not belong to $S$. The check does not look for mutations missing from a declaration, so the interpreter still runs programs with undeclared mutations.
 
 \paragraph{Inputs and Outputs:}
-$\text{INPUT}$ is the starting state of the global variables as written in $P$, which may be empty. Global variables are evaluated and stored in declaration order before \texttt{main} is called. Edge cases are in Appendix~\ref{app:edge}.
+$\text{INPUT}$ is the starting state of the global variables as written in $P$, and may be empty. Global variables are evaluated and stored in declaration order before \texttt{main} is called. Edge cases are in Appendix~\ref{app:edge}.
 
 When a valid program runs starting from the parameterless \texttt{main} function, $\text{OUTPUT}$ contains two components:
 \begin{enumerate}[nosep]
@@ -239,9 +239,9 @@ constructs had to be translated into corresponding Rust constructs.
 \subsection{Challenges}
 The design of the common core representation was challenging in that any choice made for the AST, the variables, the references, and the functions would impact the difficulty of the parser, interpreter, compiler, and analyzer.
 
-Another challenge was dynamic typing, specifically how incompatible operations on boolean and integer expressions should be treated, either at runtime or via static type checking. We chose to report a runtime error in the interpreter, which may not be ideal.
+Another challenge was expression types, specifically how incompatible operations on boolean and integer expressions should be treated, either at runtime or via static type checking. We chose to report a runtime error in the interpreter, which may not be ideal.
 
-The main challenge remaining was the static analysis. We did not figure out what information to collect from the program to answer our two questions about mutations. We started on a control-flow graph, but it did not seem necessary for these questions. We also do not know how to identify a variable reliably. The function and variable name are not enough, because variables can be shadowed.
+The main challenge remaining was the static analysis. We did not figure out what information to collect from the program to answer the questions in our target goal. We started on a control-flow graph, but it did not seem necessary for them. We do not know how to identify a variable reliably. Function and variable names are not enough, since variables can be shadowed.
 \section{Results}
 \label{sec:results}
 
@@ -265,24 +265,24 @@ reference parameters (see Appendix~\ref{app:purity}), so \texttt{tt run} accepts
 Section~\ref{sec:grammar}, which uses a global variable, \texttt{while},
 and \texttt{if}, also runs in the interpreter and prints \texttt{20}.
 
-There are also some unfinished features. The static analyzer
+However, there are still some unfinished features. The static analyzer
 was started but not implemented. We did not implement compiler
-support for \texttt{if} and \texttt{while} statements. The compiler also does not
+support for \texttt{if} and \texttt{while} statements since these
+features were added later during development, so it crashes on them. The compiler also does not
 support global variables, and it gives every variable the type
 \texttt{usize}, so programs with boolean variables do not produce valid Rust.
-The interpreter also has a scoping problem: a function can change a local variable of its caller by
-name, and the purity checker does not catch this.
+Compiled arithmetic can panic on overflow, where the interpreter wraps around.
+The interpreter also has the scoping problem from Section~\ref{sec:semantics}.
 
 In conclusion, we have achieved our minimum goal from
 Section~\ref{sec:goals}, with the limitations above. We have not reached our target goal of creating a static
 analysis tool, or our reach goal of structs and explicit I/O effects.
 
-The project contains about 2,900 lines of Rust code. We worked on the core
-every week, for about 5 to 6 hours in total. The first working parser was written
+The project contains about 2,900 lines of Rust code, including about 1,000 lines of tests.
+We spent about 5 to 6 hours in total on the core. The first working parser was written
 in the week of November 16, and the first working interpreter and compiler in
 the week of November 23. We returned to all three in the week of December 7,
-mainly to add boolean expressions, and \texttt{if} and \texttt{while} in the
-parser and interpreter. The analyzer took about
+mainly to add boolean expressions, plus \texttt{if} and \texttt{while}. The analyzer took about
 2 hours, the CLI 1 to 2 hours, the proposal 8 to 10 hours, and this report
 5 to 6 hours.
 \section{Contribution Statement}
@@ -327,7 +327,7 @@ Although we were unable to meet our target goal, we believe that was the right c
 A large portion of project time was devoted to the project proposal, presentation, and final report.
 This is likely by design, since communication is perhaps the most important component of any research, but for a project whose schedule is already extremely compressed, relaxing initial proposal requirements and scheduling the project start date earlier may mitigate issues with scope.
 
-If we continue working on Telltale, we would first finish the analysis tool and move the check for undeclared mutations from the compiler into the shared purity checker.
+If we continued working on Telltale, we would first finish the analysis tool and move the check for undeclared mutations from the compiler into the shared purity checker.
 After that, we would like to add \texttt{impure \ttlbrace\ttrbrace} blocks, write many more test cases, and make Telltale more usable, for example with a VS Code extension.
 %%%%%%%%%%%%%%
 % References %
@@ -385,7 +385,7 @@ fn impure(x.value, y.value) set_values(&x, &y) {
 \section{Generated Rust Code}
 \label{app:generated}
 
-This is the output of \texttt{tt compile inc.tt --stdout}:
+This is the output of \texttt{tt compile inc.tt --stdout} (the order of the functions can change between runs):
 
 \begin{lstlisting}
 #![allow(unused)]
@@ -421,25 +421,25 @@ These rules are part of the definition in Section~\ref{sec:semantics}.
   \item \texttt{print} prints integers in decimal and booleans as \texttt{true} or \texttt{false}; \texttt{\&x} prints like \texttt{x}. This is always the built-in, even if $P$ defines a \texttt{print}.
 \end{itemize}
 
+\section{More Responses to Feedback}
+\label{app:feedback}
+
+\paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
+
+The current implementation partially achieves this through an AST-based purity checker, shared by the interpreter and the compiler, that validates the impurity declarations already in the program. Only the compiler detects undeclared mutations of reference parameters and suggests appropriate \texttt{impure} declarations. We started a dedicated static analyzer, but impurity inference remains future work.
+
+\paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
+
+Telltale could introduce explicit effect categories, such as \texttt{io} (which early Rust had; see Appendix~\ref{app:rust}), alongside variable-specific impurity declarations to represent side effects such as printing, file I/O, and network communication. However, this extension remains future work.
+
 \section{Architecture Diagram}
 \label{app:figure}
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.55\linewidth]{architecture.png}
-    \caption{High-level architecture of the Telltale project.}
+    \caption{High-level architecture of the Telltale project. The CLI also depends directly on the core.}
     \label{fig:telltale-architecture}
 \end{figure}
-
-\section{More Responses to Feedback}
-\label{app:feedback}
-
-\paragraph{Q2: Can the static analyzer automatically determine whether a function is pure or impure and suggest appropriate function declarations?}
-
-The current implementation partially achieves this through an AST-based purity checker, shared by the interpreter and the compiler, that validates the impurity declarations already in the program. Only the compiler detects undeclared mutations of reference parameters and suggests appropriate \texttt{impure} declarations. We started a dedicated static analyzer, but control-flow graph construction and impurity inference remain future work.
-
-\paragraph{Q3: How can Telltale represent side effects that are not associated with variables declared within the program?}
-
-Telltale could introduce explicit effect categories, such as \texttt{io} (which early Rust had; see Appendix~\ref{app:rust}), alongside variable-specific impurity declarations to represent side effects such as printing, file I/O, and network communication. However, this extension remains future work.
 
 \end{document}
