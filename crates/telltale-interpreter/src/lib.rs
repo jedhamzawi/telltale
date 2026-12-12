@@ -6,7 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use telltale_core::{
-    Argument, BinOp, Body, Expr, Function, FunctionCall, Integer, MAIN_FN_NAME, Op, Parameter,
+    Argument, BinOp, Expr, Function, FunctionCall, Integer, MAIN_FN_NAME, Op, Parameter,
     PurityError, Statement, Telltale, UnaryOp,
 };
 
@@ -421,7 +421,7 @@ impl TelltaleInterpreter {
                 .get(function_name)
                 .ok_or_else(|| InterpretError::UndefinedFunction(function_name.to_string()))?
                 .body;
-            self.exec_body(body, functions, call_stack)
+            self.exec_statements(&body.statements, functions, call_stack)
         };
         call_stack.pop();
 
@@ -432,13 +432,15 @@ impl TelltaleInterpreter {
         }
     }
 
-    fn exec_body(
+    /// Execute the statements of a function body or block in order, stopping
+    /// at the first return or runtime error
+    fn exec_statements(
         &mut self,
-        body: &Body,
+        statements: &[Statement],
         functions: &HashMap<String, Function>,
         call_stack: &mut Vec<Scope>,
     ) -> Result<ExecOutcome, InterpretError> {
-        for stmt in &body.statements {
+        for stmt in statements {
             match self.exec_statement(stmt, functions, call_stack)? {
                 ExecOutcome::Continue => {}
                 ret @ ExecOutcome::Return(_) => return Ok(ret),
@@ -493,17 +495,9 @@ impl TelltaleInterpreter {
                 } else {
                     statements_if_false
                 };
-                let mut outcome = Ok(ExecOutcome::Continue);
-                for stmt in statements {
-                    // outcome...?
-                    outcome = self.exec_statement(stmt, functions, call_stack);
-                }
-                // we only care about the last outcome
-                // TODO: right?
-                outcome
+                self.exec_statements(statements, functions, call_stack)
             }
             Statement::While(expr, statements) => {
-                let mut outcome = Ok(ExecOutcome::Continue);
                 loop {
                     // evaluate the condition for this iteration
                     let Value::Bool(condition) = self.eval_expr(expr, call_stack)? else {
@@ -513,12 +507,12 @@ impl TelltaleInterpreter {
                         // break from the loop if the condition is not satisfied
                         break;
                     }
-                    for stmt in statements {
-                        // outcome...?
-                        outcome = self.exec_statement(stmt, functions, call_stack);
+                    match self.exec_statements(statements, functions, call_stack)? {
+                        ExecOutcome::Continue => {}
+                        ret @ ExecOutcome::Return(_) => return Ok(ret),
                     }
                 }
-                outcome
+                Ok(ExecOutcome::Continue)
             }
         }
     }
@@ -564,6 +558,13 @@ impl TelltaleInterpreter {
 mod tests {
     use super::*;
     use telltale_core::*;
+
+    /// Runs a program with only a `main` function containing `statements`
+    fn run_main(statements: Vec<Statement>) -> Result<Option<Value>, InterpretError> {
+        let mut prog = Telltale::default();
+        prog.functions.get_mut(MAIN_FN_NAME).unwrap().body = Body { statements };
+        TelltaleInterpreter::new().interpret_with_return(&prog)
+    }
 
     #[test]
     fn test_reference_parameter_mutates_caller_variable() {
@@ -683,6 +684,56 @@ mod tests {
             Value::Int(7).div(Value::Int(0)),
             Err(InterpretError::DivisionByZero)
         );
+    }
+
+    #[test]
+    fn test_return_in_if_exits_function() {
+        // the return must skip the rest of the block and of the function
+        let result = run_main(vec![
+            Statement::Declaration(Variable::new("x"), Some(Expr::Int(0))),
+            Statement::If(
+                Expr::Bool(true),
+                vec![
+                    Statement::Return(Expr::Int(1)),
+                    Statement::Assignment(Variable::new("x"), Expr::Int(2)),
+                ],
+                vec![],
+            ),
+            Statement::Return(Expr::Int(3)),
+        ]);
+        assert_eq!(result, Ok(Some(Value::Int(1))));
+    }
+
+    #[test]
+    fn test_return_in_while_exits_function() {
+        let result = run_main(vec![
+            Statement::While(Expr::Bool(true), vec![Statement::Return(Expr::Int(1))]),
+            Statement::Return(Expr::Int(2)),
+        ]);
+        assert_eq!(result, Ok(Some(Value::Int(1))));
+    }
+
+    #[test]
+    fn test_error_in_block_is_not_dropped() {
+        // the valid statement after the error must not hide it
+        let block = || {
+            vec![
+                Statement::Assignment(Variable::new("missing"), Expr::Int(1)),
+                Statement::Assignment(Variable::new("run"), Expr::Bool(false)),
+            ]
+        };
+        let declare_run = || Statement::Declaration(Variable::new("run"), Some(Expr::Bool(true)));
+        let condition = || Expr::Var(Variable::new("run"));
+        let expected = Err(InterpretError::UndefinedVariable("missing".to_string()));
+
+        let result = run_main(vec![
+            declare_run(),
+            Statement::If(condition(), block(), vec![]),
+        ]);
+        assert_eq!(result, expected);
+
+        let result = run_main(vec![declare_run(), Statement::While(condition(), block())]);
+        assert_eq!(result, expected);
     }
 
     // TODO: many, many more unit tests needed lol
