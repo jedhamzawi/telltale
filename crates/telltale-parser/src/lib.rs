@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use telltale_core::{
-    Argument, BinOp, Body, Expr, Function, FunctionCall, ImpureDesignation, Integer, MAIN_FN_NAME,
-    Parameter, Statement, Telltale, UnaryOp, Variable,
+    Argument, BinOp, Body, Expr, Function, FunctionCall, GlobalAssignment, ImpureDesignation,
+    Integer, MAIN_FN_NAME, Parameter, Statement, Telltale, UnaryOp, Variable,
 };
 
 mod error;
@@ -360,8 +360,14 @@ impl Parser {
     fn parse_program(&mut self) -> Result<Telltale, TelltaleParseError> {
         let mut functions = HashMap::new();
         let mut function_locations = HashMap::new();
+        let mut globals = Vec::new();
 
-        while self.peek().is_some() {
+        while let Some(token) = self.peek() {
+            if token.kind == TokenKind::Var {
+                globals.push(self.parse_global()?);
+                continue;
+            }
+
             let (function_line, function_column) = self.current_location();
 
             let function = self.parse_function()?;
@@ -401,10 +407,23 @@ impl Parser {
             });
         }
 
-        Ok(Telltale {
-            functions,
-            globals: Vec::new(),
-        })
+        Ok(Telltale { functions, globals })
+    }
+
+    // Parse var x = 10; outside of any function. Unlike a local
+    // declaration, the initial value is required.
+    fn parse_global(&mut self) -> Result<GlobalAssignment, TelltaleParseError> {
+        self.expect(TokenKind::Var)?;
+
+        let name = self.expect_identifier()?;
+
+        self.expect(TokenKind::Equal)?;
+
+        let expression = self.parse_expression(0)?;
+
+        self.expect(TokenKind::Semicolon)?;
+
+        Ok(GlobalAssignment(Variable { name }, expression))
     }
 }
 
@@ -889,6 +908,21 @@ mod tests {
         assert_eq!(statements.len(), 1);
     }
 
+    #[test]
+    fn globals_keep_source_order() {
+        let program = parse_ok("var x = 10; fn main() {} var y = x + 1; fn f() {} var z = true;");
+
+        assert_eq!(
+            program.globals,
+            vec![
+                GlobalAssignment(Variable::new("x"), int(10)),
+                GlobalAssignment(Variable::new("y"), binop(BinOp::Add, var("x"), int(1))),
+                GlobalAssignment(Variable::new("z"), Expr::Bool(true)),
+            ]
+        );
+        assert_eq!(program.functions.len(), 2);
+    }
+
     // Statements
 
     #[test]
@@ -1328,6 +1362,18 @@ mod tests {
                 column: 24
             } if found == "`}`"
         ));
+    }
+
+    #[test]
+    fn uninitialized_global_is_rejected() {
+        assert_eq!(
+            parse_error("var x; fn main() {}"),
+            TelltaleParseError::UnexpectedToken {
+                found: "`;`".to_string(),
+                line: 1,
+                column: 6,
+            }
+        );
     }
 
     #[test]
